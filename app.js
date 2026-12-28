@@ -1,88 +1,37 @@
 const { jsPDF } = window.jspdf;
 
-// ============ CAPA DE IndexedDB ============
-class DB {
-    constructor() {
-        this.dbName = 'TallerProDB';
-        this.version = 1;
-        this.db = null;
-    }
+// ============================================
+// 🔥 CONFIGURACIÓN DE FIREBASE
+// ============================================
+// ⚠️ PEGA AQUÍ TU firebaseConfig DE FIREBASE:
+const firebaseConfig = {
+    apiKey: "AIzaSyCLp5CGnQlzHk74BURQHnbbPXjLR9f0IY0",
+    authDomain: "app-fullcamper.firebaseapp.com",
+    databaseURL: "https://app-fullcamper-default-rtdb.europe-west1.firebasedatabase.app",
+    projectId: "app-fullcamper",
+    storageBucket: "app-fullcamper.firebasestorage.app",
+    messagingSenderId: "1058209128963",
+    appId: "1:1058209128963:web:a8f5a6650b5c4e77fe2436"
+};
 
-    async init() {
-        return new Promise((resolve, reject) => {
-            const request = indexedDB.open(this.dbName, this.version);
-            request.onerror = () => reject(request.error);
-            request.onsuccess = () => { this.db = request.result; resolve(); };
-            request.onupgradeneeded = (e) => {
-                const db = e.target.result;
-                if (!db.objectStoreNames.contains('orders')) {
-                    db.createObjectStore('orders', { keyPath: 'id' });
-                }
-                if (!db.objectStoreNames.contains('settings')) {
-                    db.createObjectStore('settings', { keyPath: 'key' });
-                }
-            };
-        });
-    }
+// Inicializar Firebase
+firebase.initializeApp(firebaseConfig);
+const db = firebase.firestore();
 
-    async getAll(store) {
-        return new Promise((resolve, reject) => {
-            const tx = this.db.transaction(store, 'readonly');
-            const req = tx.objectStore(store).getAll();
-            req.onsuccess = () => resolve(req.result);
-            req.onerror = () => reject(req.error);
-        });
+// Habilitar persistencia offline
+db.enablePersistence().catch((err) => {
+    if (err.code === 'failed-precondition') {
+        console.warn('Persistencia offline no disponible');
+    } else if (err.code === 'unimplemented') {
+        console.warn('Navegador no soporta persistencia offline');
     }
+});
 
-    async get(store, key) {
-        return new Promise((resolve, reject) => {
-            const tx = this.db.transaction(store, 'readonly');
-            const req = tx.objectStore(store).get(key);
-            req.onsuccess = () => resolve(req.result);
-            req.onerror = () => reject(req.error);
-        });
-    }
-
-    async put(store, data) {
-        return new Promise((resolve, reject) => {
-            const tx = this.db.transaction(store, 'readwrite');
-            const req = tx.objectStore(store).put(data);
-            req.onsuccess = () => resolve();
-            req.onerror = () => reject(req.error);
-        });
-    }
-
-    async delete(store, key) {
-        return new Promise((resolve, reject) => {
-            const tx = this.db.transaction(store, 'readwrite');
-            const req = tx.objectStore(store).delete(key);
-            req.onsuccess = () => resolve();
-            req.onerror = () => reject(req.error);
-        });
-    }
-
-    async clear(store) {
-        return new Promise((resolve, reject) => {
-            const tx = this.db.transaction(store, 'readwrite');
-            const req = tx.objectStore(store).clear();
-            req.onsuccess = () => resolve();
-            req.onerror = () => reject(req.error);
-        });
-    }
-
-    async getStorageSize() {
-        // Estimación basada en el tamaño de los datos
-        const orders = await this.getAll('orders');
-        const settings = await this.getAll('settings');
-        const json = JSON.stringify({orders, settings});
-        return (json.length / 1024 / 1024).toFixed(2); // MB
-    }
-}
-
-// ============ APP PRINCIPAL ============
+// ============================================
+// APP PRINCIPAL
+// ============================================
 class App {
     constructor() {
-        this.db = new DB();
         this.orders = [];
         this.settings = {
             catalog: [
@@ -94,89 +43,188 @@ class App {
         this.currentId = null;
         this.tempPhotos = [];
         this.recognition = null;
+        this.isOnline = navigator.onLine;
+        this.userId = this.getOrCreateUserId();
+        
         this.init();
+    }
+
+    getOrCreateUserId() {
+        let id = localStorage.getItem('taller_user_id');
+        if (!id) {
+            id = 'user_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
+            localStorage.setItem('taller_user_id', id);
+        }
+        return id;
     }
 
     async init() {
         try {
-            await this.db.init();
+            // Verificar configuración de Firebase
+            if (firebaseConfig.apiKey === "PEGA_AQUI_TU_API_KEY") {
+                console.warn('⚠️ Firebase no configurado. Funcionando en modo local.');
+                this.loadFromLocalStorage();
+            } else {
+                await this.loadFromFirebase();
+                this.setupRealtimeListeners();
+            }
             
-            // Migración desde localStorage si existe
-            await this.migrateFromLocalStorage();
-            
-            // Cargar datos
-            this.orders = await this.db.getAll('orders') || [];
-            const settingsData = await this.db.get('settings', 'main');
-            if (settingsData) this.settings = settingsData.value;
-            
+            this.setupOnlineDetection();
             this.loadSettingsUI();
             this.renderCatalogBtns();
-            this.updateStorageInfo();
             
             const now = new Date();
             document.getElementById('sum-month').value = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`;
             
-            // Inicializar firma
             this.canvasNew = document.getElementById('sig-canvas-new');
             this.ctxNew = this.canvasNew.getContext('2d');
             this.setupSignature(this.canvasNew, this.ctxNew);
             
+            this.updateSyncIndicator('synced', 'Listo ✓');
+            
         } catch (err) {
             console.error('Error inicializando:', err);
-            alert('Error al iniciar la aplicación. Recarga la página.');
+            this.loadFromLocalStorage();
+            this.updateSyncIndicator('offline', 'Modo local');
         }
     }
 
-    async migrateFromLocalStorage() {
-        const oldOrders = localStorage.getItem('taller_orders');
-        const oldSettings = localStorage.getItem('taller_settings');
-        
-        if (oldOrders) {
-            const orders = JSON.parse(oldOrders);
-            for (const order of orders) {
-                await this.db.put('orders', order);
+    // ============================================
+    // FALLBACK LOCAL (si Firebase falla)
+    // ============================================
+    loadFromLocalStorage() {
+        try {
+            const savedOrders = localStorage.getItem('taller_orders');
+            if (savedOrders) this.orders = JSON.parse(savedOrders);
+            
+            const savedSettings = localStorage.getItem('taller_settings');
+            if (savedSettings) this.settings = JSON.parse(savedSettings);
+        } catch (err) {
+            console.error('Error cargando localStorage:', err);
+        }
+    }
+
+    saveToLocalStorage() {
+        try {
+            localStorage.setItem('taller_orders', JSON.stringify(this.orders));
+            localStorage.setItem('taller_settings', JSON.stringify(this.settings));
+        } catch (err) {
+            console.error('Error guardando localStorage:', err);
+        }
+    }
+
+    // ============================================
+    // SINCRONIZACIÓN FIREBASE
+    // ============================================
+    setupRealtimeListeners() {
+        db.collection('orders').onSnapshot((snapshot) => {
+            snapshot.docChanges().forEach((change) => {
+                const data = change.doc.data();
+                const order = { id: parseInt(change.doc.id), ...data };
+                
+                if (change.type === 'added' || change.type === 'modified') {
+                    const idx = this.orders.findIndex(o => o.id === order.id);
+                    if (idx >= 0) this.orders[idx] = order;
+                    else this.orders.push(order);
+                } else if (change.type === 'removed') {
+                    this.orders = this.orders.filter(o => o.id !== order.id);
+                }
+            });
+            
+            if (document.getElementById('screen-main').classList.contains('active')) {
+                this.renderList();
             }
-            localStorage.removeItem('taller_orders');
-        }
+            
+            this.updateSyncIndicator('synced', 'Sincronizado ✓');
+        }, (error) => {
+            console.error('Error en listener:', error);
+            this.updateSyncIndicator('offline', 'Sin conexión');
+        });
+
+        db.collection('settings').doc('main').onSnapshot((doc) => {
+            if (doc.exists) {
+                this.settings = doc.data();
+                this.loadSettingsUI();
+                this.renderCatalogBtns();
+            }
+        });
+    }
+
+    setupOnlineDetection() {
+        window.addEventListener('online', () => {
+            this.isOnline = true;
+            this.updateSyncIndicator('synced', 'Sincronizado ✓');
+        });
         
-        if (oldSettings) {
-            const settings = JSON.parse(oldSettings);
-            await this.db.put('settings', {key: 'main', value: settings});
-            localStorage.removeItem('taller_settings');
+        window.addEventListener('offline', () => {
+            this.isOnline = false;
+            this.updateSyncIndicator('offline', 'Sin conexión');
+        });
+    }
+
+    updateSyncIndicator(status, text) {
+        const indicator = document.getElementById('sync-indicator');
+        const syncText = document.getElementById('sync-text');
+        if (!indicator) return;
+        
+        indicator.classList.remove('hidden', 'synced', 'offline');
+        indicator.classList.add(status);
+        syncText.textContent = text;
+        
+        if (status === 'synced') {
+            setTimeout(() => indicator.classList.add('hidden'), 3000);
         }
     }
 
-    async saveOrders() {
-        // Cada orden se guarda individualmente
-        // (ya se hace en cada operación)
-    }
-
-    async saveSettings() {
-        await this.db.put('settings', {key: 'main', value: this.settings});
-    }
-
-    async updateStorageInfo() {
-        const size = await this.db.getStorageSize();
-        const info = document.getElementById('storage-info');
-        const detail = document.getElementById('storage-detail');
+    async saveOrderToFirebase(order) {
+        const orderData = { ...order };
+        const id = orderData.id;
+        delete orderData.id;
+        orderData.lastModified = new Date().toISOString();
+        orderData.modifiedBy = this.userId;
         
-        if (parseFloat(size) > 3) {
-            info.innerHTML = `⚠️ Almacenamiento alto: ${size} MB. Considera hacer copia de seguridad.`;
-            info.classList.add('show');
+        try {
+            this.updateSyncIndicator('syncing', 'Sincronizando...');
+            await db.collection('orders').doc(id.toString()).set(orderData);
+            this.saveToLocalStorage(); // Backup local
+        } catch (err) {
+            console.error('Error Firebase, guardando local:', err);
+            this.saveToLocalStorage();
+            this.updateSyncIndicator('offline', 'Guardado local');
+        }
+    }
+
+    async saveSettingsToFirebase() {
+        try {
+            this.updateSyncIndicator('syncing', 'Sincronizando...');
+            await db.collection('settings').doc('main').set(this.settings);
+            this.saveToLocalStorage();
+        } catch (err) {
+            console.error('Error Firebase settings:', err);
+            this.saveToLocalStorage();
+        }
+    }
+
+    async loadFromFirebase() {
+        const ordersSnap = await db.collection('orders').get();
+        this.orders = ordersSnap.docs.map(doc => ({
+            id: parseInt(doc.id),
+            ...doc.data()
+        }));
+        
+        const settingsDoc = await db.collection('settings').doc('main').get();
+        if (settingsDoc.exists) {
+            this.settings = settingsDoc.data();
         } else {
-            info.classList.remove('show');
+            await this.saveSettingsToFirebase();
         }
         
-        if (detail) {
-            detail.innerHTML = `
-                <p><strong>Órdenes guardadas:</strong> ${this.orders.length}</p>
-                <p><strong>Espacio usado:</strong> ${size} MB</p>
-                <p><strong>Capacidad estimada:</strong> ~50 MB (IndexedDB)</p>
-            `;
-        }
+        this.saveToLocalStorage();
     }
 
-    // ============ FIRMA ============
+    // ============================================
+    // FIRMA
+    // ============================================
     setupSignature(canvas, ctx) {
         let drawing = false;
         ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.strokeStyle = '#000';
@@ -197,25 +245,28 @@ class App {
         if(type==='new') this.ctxNew.clearRect(0,0,this.canvasNew.width, this.canvasNew.height); 
     }
 
-    // ============ NAVEGACIÓN ============
+    // ============================================
+    // NAVEGACIÓN
+    // ============================================
     nav(screen) {
         document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
         document.getElementById(`screen-${screen}`).classList.add('active');
         window.scrollTo(0,0);
         if(screen === 'main') this.renderList();
         if(screen === 'summary') this.renderSum();
-        if(screen === 'settings') this.updateStorageInfo();
     }
 
-    // ============ LISTAS ============
+    // ============================================
+    // LISTAS
+    // ============================================
     renderList(filter = '') {
         const act = document.getElementById('list-active');
         const done = document.getElementById('list-done');
         act.innerHTML = ''; done.innerHTML = '';
         
         const f = this.orders.filter(o => 
-            (o.cli.name && o.cli.name.toLowerCase().includes(filter.toLowerCase())) || 
-            (o.veh.plate && o.veh.plate.includes(filter.toUpperCase()))
+            (o.cli && o.cli.name && o.cli.name.toLowerCase().includes(filter.toLowerCase())) || 
+            (o.veh && o.veh.plate && o.veh.plate.includes(filter.toUpperCase()))
         ).sort((a,b) => b.id - a.id);
 
         document.getElementById('count-active').innerText = this.orders.filter(o=>o.status==='active').length;
@@ -224,14 +275,14 @@ class App {
             if(o.status === 'active') {
                 const div = document.createElement('div');
                 div.className = 'order-card';
-                div.innerHTML = `<h4>${o.veh.plate}</h4><p>${o.cli.name} • ${o.work.substring(0,40)}...</p>`;
+                div.innerHTML = `<h4>${o.veh.plate}</h4><p>${o.cli.name} • ${(o.work||'').substring(0,40)}...</p>`;
                 div.onclick = () => this.openDetail(o.id);
                 act.appendChild(div);
             } else {
                 const div = document.createElement('div');
                 div.className = 'simple-item' + (o.paid ? '' : ' unpaid');
                 const paidIcon = o.paid ? '✅' : '💳';
-                div.innerHTML = `<span><strong>${o.veh.plate}</strong> ${o.cli.name} ${paidIcon}</span> <span style="color:var(--success); font-weight:bold">${o.totals.total.toFixed(0)}€</span>`;
+                div.innerHTML = `<span><strong>${o.veh.plate}</strong> ${o.cli.name} ${paidIcon}</span> <span style="color:var(--success); font-weight:bold">${(o.totals?.total||0).toFixed(0)}€</span>`;
                 div.onclick = () => this.openDetail(o.id);
                 done.appendChild(div);
             }
@@ -240,7 +291,9 @@ class App {
 
     search() { this.renderList(document.getElementById('searchInput').value); }
 
-    // ============ NUEVA ORDEN ============
+    // ============================================
+    // NUEVA ORDEN
+    // ============================================
     newOrder() {
         document.getElementById('form-new').reset();
         document.getElementById('hist-msg').style.display = 'none';
@@ -286,16 +339,15 @@ class App {
             safe: true
         };
         
-        this.orders.push(order);
-        await this.db.put('orders', order);
-        await this.updateStorageInfo();
-        
+        await this.saveOrderToFirebase(order);
         alert('Orden creada correctamente');
         this.nav('main');
     }
 
-    // ============ DETALLE ============
-    async openDetail(id) {
+    // ============================================
+    // DETALLE
+    // ============================================
+    openDetail(id) {
         this.currentId = id;
         const o = this.orders.find(x => x.id === id);
         if(!o) return;
@@ -308,12 +360,11 @@ class App {
         document.getElementById('btn-finish').style.display = o.status === 'active' ? 'block' : 'none';
         document.getElementById('d-rate').value = o.rate || 0;
 
-        // Fotos
         const photosCard = document.getElementById('card-photos');
         const photosDiv = document.getElementById('detail-photos');
         if (o.photos && o.photos.length > 0) {
             photosCard.style.display = 'block';
-            photosDiv.innerHTML = o.photos.map((p, i) => 
+            photosDiv.innerHTML = o.photos.map(p => 
                 `<div class="photo-thumb"><img src="${p}" onclick="app.showPhoto('${p}')"></div>`
             ).join('');
         } else {
@@ -335,7 +386,9 @@ class App {
         document.getElementById('modal-photo').classList.add('show');
     }
 
-    // ============ FOTOS ============
+    // ============================================
+    // FOTOS
+    // ============================================
     takePhoto() {
         document.getElementById('photo-input').click();
     }
@@ -397,7 +450,9 @@ class App {
         this.renderTempPhotos();
     }
 
-    // ============ DICTADO POR VOZ ============
+    // ============================================
+    // DICTADO POR VOZ
+    // ============================================
     voice(targetId) {
         const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
         
@@ -414,42 +469,28 @@ class App {
         }
 
         const target = document.getElementById(targetId);
-        const btn = target.previousElementSibling.querySelector('.btn-voice') || 
-                    document.querySelector(`[onclick="app.voice('${targetId}')"]`);
+        const btn = document.querySelector(`[onclick="app.voice('${targetId}')"]`);
         
-        this.recognition.onstart = () => {
-            if (btn) btn.classList.add('recording');
-        };
-        
+        this.recognition.onstart = () => { if (btn) btn.classList.add('recording'); };
         this.recognition.onresult = (e) => {
             const text = e.results[0][0].transcript;
             target.value += (target.value ? ' ' : '') + text;
             if (btn) btn.classList.remove('recording');
         };
-        
-        this.recognition.onerror = (e) => {
-            console.error('Error dictado:', e);
-            if (btn) btn.classList.remove('recording');
-            alert('Error al reconocer voz. Intenta de nuevo.');
-        };
-        
-        this.recognition.onend = () => {
-            if (btn) btn.classList.remove('recording');
-        };
+        this.recognition.onerror = () => { if (btn) btn.classList.remove('recording'); };
+        this.recognition.onend = () => { if (btn) btn.classList.remove('recording'); };
 
-        try {
-            this.recognition.start();
-        } catch (err) {
-            console.error('Error iniciando reconocimiento:', err);
-        }
+        try { this.recognition.start(); } catch (err) { console.error(err); }
     }
 
-    // ============ TIEMPOS ============
+    // ============================================
+    // TIEMPOS
+    // ============================================
     async startTimeLog() {
         const o = this.orders.find(x => x.id === this.currentId);
         if(!o.tempStart) { 
             o.tempStart = new Date().toISOString(); 
-            await this.db.put('orders', o);
+            await this.saveOrderToFirebase(o);
         }
         document.getElementById('btn-start').style.display = 'none';
         document.getElementById('btn-stop').style.display = 'flex';
@@ -463,7 +504,7 @@ class App {
         if (!o.timeLogs) o.timeLogs = [];
         o.timeLogs.push({ start: start.toISOString(), end: end.toISOString(), durationMs: end - start });
         delete o.tempStart; 
-        await this.db.put('orders', o);
+        await this.saveOrderToFirebase(o);
         document.getElementById('btn-start').style.display = 'flex';
         document.getElementById('btn-stop').style.display = 'none';
         this.renderTimeLogs(o.timeLogs); 
@@ -487,21 +528,14 @@ class App {
         const m = Math.round((totalMs % 3600000) / 60000);
         document.getElementById('total-hours-display').innerText = `${h}h ${m}m`;
         const o = this.orders.find(x => x.id === this.currentId); 
-        o.totalHoursDecimal = totalMs / 3600000;
+        if (o) o.totalHoursDecimal = totalMs / 3600000;
     }
 
     async finishOrder() {
         if(!confirm('¿Finalizar orden? Se habilitará la facturación.')) return;
         const o = this.orders.find(x => x.id === this.currentId); 
         o.status = 'completed'; 
-        await this.db.put('orders', o);
-        this.openDetail(this.currentId);
-    }
-
-    async togglePaid() {
-        const o = this.orders.find(x => x.id === this.currentId);
-        o.paid = !o.paid;
-        await this.db.put('orders', o);
+        await this.saveOrderToFirebase(o);
         this.openDetail(this.currentId);
     }
 
@@ -531,7 +565,7 @@ class App {
         const base = labor + matTotal; 
         const iva = base * 0.21; 
         const total = base + iva;
-        const profit = total - matCost; // Beneficio = Total - Coste materiales
+        const profit = total - matCost;
         
         document.getElementById('t-labor').innerText = labor.toFixed(2)+'€';
         document.getElementById('t-mat').innerText = matTotal.toFixed(2)+'€';
@@ -543,7 +577,9 @@ class App {
         o.totals = {labor, mat:matTotal, cost:matCost, base, iva, total, profit};
     }
 
-    // ============ MATERIALES ============
+    // ============================================
+    // MATERIALES
+    // ============================================
     renderCatalogBtns() {
         const c = document.getElementById('cat-btns'); 
         if (!c) return;
@@ -579,7 +615,7 @@ class App {
             <input class="mn" value="${n}" placeholder="Concepto">
             <input class="mq" type="number" value="${q}" oninput="app.calcCosts()">
             <input class="mp" type="number" value="${p}" step="0.01" oninput="app.calcCosts()">
-            <input class="mc" type="number" value="${c}" step="0.01" oninput="app.calcCosts()" style="display:none">
+            <input class="mc" type="number" value="${c||0}" step="0.01" oninput="app.calcCosts()" style="display:none">
             <button class="btn-clear" onclick="this.parentElement.remove(); app.calcCosts()">×</button>
         `;
         document.getElementById('mat-list').appendChild(d);
@@ -597,31 +633,35 @@ class App {
                 c: r.querySelector('.mc').value
             });
         });
-        await this.db.put('orders', o);
+        await this.saveOrderToFirebase(o);
         alert('Cambios guardados');
     }
 
-    // ============ HISTORIAL ============
+    // ============================================
+    // HISTORIAL
+    // ============================================
     checkHistory(plate) {
         plate = plate.toUpperCase().trim(); 
         if(!plate) return;
-        const hist = this.orders.filter(o => o.veh.plate === plate).sort((a,b) => b.id - a.id);
+        const hist = this.orders.filter(o => o.veh && o.veh.plate === plate).sort((a,b) => b.id - a.id);
         if(hist.length > 0) {
             const last = hist[0];
-            ['name','nif','phone','addr','city','prov','cp'].forEach(k => document.getElementById(`f-${k}`).value = last.cli[k]||'');
-            document.getElementById('f-brand').value = last.veh.brand;
+            ['name','nif','phone','addr','city','prov','cp'].forEach(k => {
+                if (last.cli && last.cli[k]) document.getElementById(`f-${k}`).value = last.cli[k];
+            });
+            if (last.veh && last.veh.brand) document.getElementById('f-brand').value = last.veh.brand;
             document.getElementById('hist-msg').style.display = 'block';
         }
     }
 
     showHistModal() {
         const o = this.orders.find(x => x.id === this.currentId);
-        const hist = this.orders.filter(x => x.veh.plate === o.veh.plate).sort((a,b) => b.id - a.id);
+        const hist = this.orders.filter(x => x.veh && x.veh.plate === o.veh.plate).sort((a,b) => b.id - a.id);
         document.getElementById('hist-content').innerHTML = hist.map(h => `
             <div style="border-bottom:1px solid #eee; padding:10px 0">
                 <div style="display:flex; justify-content:space-between">
                     <strong>${new Date(h.createdAt).toLocaleDateString()}</strong> 
-                    <span>${h.totals.total.toFixed(2)}€ ${h.paid?'✅':'💳'}</span>
+                    <span>${(h.totals?.total||0).toFixed(2)}€ ${h.paid?'✅':'💳'}</span>
                 </div>
                 <div style="font-size:13px; color:#666; margin-top:4px">${h.work}</div>
             </div>
@@ -629,7 +669,9 @@ class App {
         document.getElementById('modal-hist').classList.add('show');
     }
 
-    // ============ PDF ============
+    // ============================================
+    // PDF
+    // ============================================
     pdf(type) {
         const o = this.orders.find(x => x.id === this.currentId); 
         if(!o) return;
@@ -718,7 +760,9 @@ class App {
         window.open(`https://wa.me/${p}?text=${encodeURIComponent(txt)}`, '_blank');
     }
 
-    // ============ RESUMEN MEJORADO ============
+    // ============================================
+    // RESUMEN
+    // ============================================
     renderSum() {
         const m = document.getElementById('sum-month').value; 
         if(!m) return;
@@ -726,12 +770,12 @@ class App {
         
         let t=0, b=0, i=0, profit=0, paid=0, pending=0;
         list.forEach(o => { 
-            t += o.totals.total || 0; 
-            b += o.totals.base || 0; 
-            i += o.totals.iva || 0;
-            profit += o.totals.profit || 0;
-            if (o.paid) paid += o.totals.total || 0;
-            else pending += o.totals.total || 0;
+            t += o.totals?.total || 0; 
+            b += o.totals?.base || 0; 
+            i += o.totals?.iva || 0;
+            profit += o.totals?.profit || 0;
+            if (o.paid) paid += o.totals?.total || 0;
+            else pending += o.totals?.total || 0;
         });
         
         document.getElementById('s-tot').innerText = t.toFixed(0)+'€';
@@ -745,7 +789,7 @@ class App {
             const paidIcon = o.paid ? '✅' : '💳';
             return `<div class="simple-item ${o.paid?'':'unpaid'}" onclick="app.togglePaidFromSummary(${o.id})">
                 <span>${o.invoice} ${o.cli.name} ${paidIcon}</span> 
-                <b>${o.totals.total.toFixed(2)}€</b>
+                <b>${(o.totals?.total||0).toFixed(2)}€</b>
             </div>`;
         }).join('');
     }
@@ -754,7 +798,7 @@ class App {
         const o = this.orders.find(x => x.id === id);
         if (!o) return;
         o.paid = !o.paid;
-        await this.db.put('orders', o);
+        await this.saveOrderToFirebase(o);
         this.renderSum();
     }
 
@@ -763,7 +807,7 @@ class App {
         const list = this.orders.filter(o => o.createdAt && o.createdAt.startsWith(m));
         let csv = 'Fecha,Factura,Cliente,Base,IVA,Total,Beneficio,Pagado\n';
         list.forEach(o => {
-            csv += `${o.createdAt.split('T')[0]},${o.invoice},"${o.cli.name}",${o.totals.base.toFixed(2)},${o.totals.iva.toFixed(2)},${o.totals.total.toFixed(2)},${(o.totals.profit||0).toFixed(2)},${o.paid?'Sí':'No'}\n`;
+            csv += `${o.createdAt.split('T')[0]},${o.invoice},"${o.cli.name}",${(o.totals?.base||0).toFixed(2)},${(o.totals?.iva||0).toFixed(2)},${(o.totals?.total||0).toFixed(2)},${(o.totals?.profit||0).toFixed(2)},${o.paid?'Sí':'No'}\n`;
         });
         const blob = new Blob([csv], {type:'text/csv'});
         const a = document.createElement('a'); 
@@ -772,7 +816,9 @@ class App {
         a.click();
     }
 
-    // ============ AJUSTES ============
+    // ============================================
+    // AJUSTES
+    // ============================================
     loadSettingsUI() {
         const s = this.settings;
         ['name','nif','addr','phone','email'].forEach(k => {
@@ -803,7 +849,7 @@ class App {
             const el = document.getElementById(`set-${k}`);
             if (el) this.settings[k] = el.value;
         });
-        await this.saveSettings();
+        await this.saveSettingsToFirebase();
         alert('Configuración guardada');
     }
 
@@ -828,7 +874,7 @@ class App {
         if(n && p) { 
             if (!this.settings.catalog) this.settings.catalog = [];
             this.settings.catalog.push({n, p, c}); 
-            await this.saveSettings();
+            await this.saveSettingsToFirebase();
             this.renderSetCat(); 
             this.renderCatalogBtns(); 
             document.getElementById('new-cat-n').value='';
@@ -839,16 +885,15 @@ class App {
 
     async delCat(i) { 
         this.settings.catalog.splice(i,1); 
-        await this.saveSettings();
+        await this.saveSettingsToFirebase();
         this.renderSetCat(); 
         this.renderCatalogBtns(); 
     }
 
     async backup() {
-        const settings = await this.db.get('settings', 'main');
         const data = JSON.stringify({
             orders: this.orders, 
-            settings: settings ? settings.value : this.settings,
+            settings: this.settings,
             exportDate: new Date().toISOString()
         });
         const blob = new Blob([data], {type:'application/json'});
@@ -866,17 +911,28 @@ class App {
             try {
                 const d = JSON.parse(e.target.result);
                 
-                // Limpiar BD actual
-                await this.db.clear('orders');
-                
-                // Importar órdenes
-                for (const order of (d.orders || [])) {
-                    await this.db.put('orders', order);
-                }
-                
-                // Importar settings
-                if (d.settings) {
-                    await this.db.put('settings', {key: 'main', value: d.settings});
+                // Si Firebase está configurado, limpiar y restaurar en la nube
+                if (firebaseConfig.apiKey !== "PEGA_AQUI_TU_API_KEY") {
+                    const ordersSnap = await db.collection('orders').get();
+                    const batch = db.batch();
+                    ordersSnap.docs.forEach(doc => batch.delete(doc.ref));
+                    await batch.commit();
+                    
+                    for (const order of (d.orders || [])) {
+                        const orderData = { ...order };
+                        const id = orderData.id;
+                        delete orderData.id;
+                        await db.collection('orders').doc(id.toString()).set(orderData);
+                    }
+                    
+                    if (d.settings) {
+                        await db.collection('settings').doc('main').set(d.settings);
+                    }
+                } else {
+                    // Modo local
+                    this.orders = d.orders || [];
+                    this.settings = d.settings || this.settings;
+                    this.saveToLocalStorage();
                 }
                 
                 alert('✅ Copia restaurada correctamente');
@@ -889,5 +945,17 @@ class App {
     }
 }
 
-// Inicializar
 const app = new App();
+
+// Registrar Service Worker
+if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js', { scope: './' })
+            .then((registration) => {
+                console.log('✅ Service Worker registrado:', registration.scope);
+            })
+            .catch((error) => {
+                console.error('❌ Error al registrar SW:', error);
+            });
+    });
+}

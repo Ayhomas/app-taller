@@ -1,22 +1,25 @@
 {
     "name": "Taller Pro Manager",
     "short_name": "TallerPro",
-    "description": "Gestión profesional de órdenes de reparación con fotos, dictado y control de beneficios.",
-    "start_url": "/index.html",
+    "description": "Gestión profesional multi-dispositivo",
+    "start_url": "./index.html",
+    "scope": "./",
     "display": "standalone",
     "background_color": "#f1f5f9",
     "theme_color": "#2563eb",
     "orientation": "portrait-primary",
     "icons": [
         {
-            "src": "icon-192.png",
+            "src": "./icon-192.png",
             "sizes": "192x192",
-            "type": "image/png"
+            "type": "image/png",
+            "purpose": "any maskable"
         },
         {
-            "src": "icon-512.png",
+            "src": "./icon-512.png",
             "sizes": "512x512",
-            "type": "image/png"
+            "type": "image/png",
+            "purpose": "any maskable"
         }
     ]
 }

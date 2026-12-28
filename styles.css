@@ -113,15 +113,6 @@ canvas { width:100%; height:150px; touch-action:none; background:white; }
 .bs-row.total { font-size:20px; font-weight:bold; color:#4ade80; margin-top:5px; }
 .bs-row.profit { font-size:14px; color:#fbbf24; margin-top:8px; padding-top:8px; border-top:1px solid rgba(255,255,255,0.2); }
 
-/* Toggle de Pago */
-.payment-toggle { background:#f8fafc; padding:12px; border-radius:8px; margin-top:15px; display:flex; justify-content:space-between; align-items:center; }
-.toggle-switch { position:relative; width:50px; height:28px; }
-.toggle-switch input { opacity:0; width:0; height:0; }
-.toggle-slider { position:absolute; cursor:pointer; top:0; left:0; right:0; bottom:0; background:#cbd5e1; border-radius:28px; transition:.3s; }
-.toggle-slider:before { position:absolute; content:""; height:22px; width:22px; left:3px; bottom:3px; background:white; border-radius:50%; transition:.3s; }
-input:checked + .toggle-slider { background:var(--success); }
-input:checked + .toggle-slider:before { transform:translateX(22px); }
-
 .sticky-footer { position:fixed; bottom:0; left:0; right:0; background:rgba(255,255,255,0.95); padding:15px 20px; border-top:1px solid var(--border); display:flex; flex-direction:column; gap:10px; box-shadow:0 -4px 10px rgba(0,0,0,0.05); }
 .row-btns { display:flex; gap:10px; }
 
@@ -152,3 +143,36 @@ input:checked + .toggle-slider:before { transform:translateX(22px); }
 .mt-10 { margin-top:10px; }
 .small-txt { font-size:12px; color:var(--text-light); display:block; margin-bottom:5px; }
 .chk-label { display:flex; align-items:center; gap:8px; font-size:14px; margin-bottom:10px; cursor:pointer; }
+
+/* Indicador de sincronización */
+.sync-indicator {
+    position: fixed;
+    top: 10px;
+    right: 10px;
+    background: white;
+    padding: 8px 14px;
+    border-radius: 20px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    z-index: 1000;
+    transition: all 0.3s;
+}
+.sync-indicator.hidden { opacity: 0; pointer-events: none; }
+.sync-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: #f59e0b;
+    animation: pulse 1s infinite;
+}
+.sync-indicator.synced .sync-dot {
+    background: #10b981;
+    animation: none;
+}
+.sync-indicator.offline .sync-dot {
+    background: #ef4444;
+    animation: none;
+}
