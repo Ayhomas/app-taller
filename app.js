@@ -17,9 +17,9 @@ try {
     firebase.initializeApp(firebaseConfig);
     db = firebase.firestore();
     firebaseReady = true;
-    console.log('✅ Firebase OK');
+    console.log('✅ Firebase inicializado');
 } catch (err) {
-    console.error('❌ Firebase error:', err);
+    console.error('❌ Firebase error:', err.message);
 }
 
 class App {
@@ -49,11 +49,21 @@ class App {
 
     async init() {
         try {
+            // 1. Cargar datos locales PRIMERO (rápido)
             this.loadFromLocalStorage();
+            console.log(`📦 ${this.orders.length} órdenes cargadas localmente`);
+            
+            // 2. Intentar cargar desde Firebase
             if (firebaseReady && db) {
-                await this.loadFromFirebase();
-                this.setupRealtimeListeners();
+                try {
+                    await this.loadFromFirebase();
+                    this.setupRealtimeListeners();
+                } catch (err) {
+                    console.warn('⚠️ Firebase no disponible, modo local:', err.message);
+                }
             }
+            
+            // 3. Setup UI
             this.canvasNew = document.getElementById('sig-canvas-new');
             if (this.canvasNew) {
                 this.ctxNew = this.canvasNew.getContext('2d');
@@ -76,7 +86,7 @@ class App {
             
             this.checkRunningTimers();
             this.updateSync('synced', 'Listo ✓');
-            console.log('✅ App init OK');
+            console.log('✅ App iniciada');
         } catch (err) {
             console.error('❌ Error init:', err);
             this.updateSync('offline', 'Error al iniciar');
@@ -103,28 +113,48 @@ class App {
         try {
             localStorage.setItem('taller_orders', JSON.stringify(this.orders));
             localStorage.setItem('taller_settings', JSON.stringify(this.settings));
+            return true;
         } catch (e) { 
             console.error('Error guardando:', e);
             if (e.name === 'QuotaExceededError') {
                 alert('⚠️ Almacenamiento lleno. Haz copia de seguridad.');
             }
+            return false;
         }
     }
 
     async loadFromFirebase() {
-        try {
-            const snap = await db.collection('orders').get();
-            this.orders = snap.docs.map(d => ({ id: parseInt(d.id), ...d.data() }));
-            const sDoc = await db.collection('settings').doc('main').get();
-            if (sDoc.exists) this.settings = {...this.settings, ...sDoc.data()};
-            else await this.saveSettingsToFirebase();
-            this.saveToLocalStorage();
-            console.log(`✅ ${this.orders.length} órdenes cargadas`);
-        } catch (e) { console.error('Error Firebase:', e); }
+        if (!firebaseReady || !db) return;
+        
+        const snap = await db.collection('orders').get();
+        const firebaseOrders = snap.docs.map(d => ({ id: parseInt(d.id), ...d.data() }));
+        
+        // ✅ MEJORA: Combinar Firebase con localStorage (no perder datos locales)
+        const localIds = new Set(this.orders.map(o => o.id));
+        firebaseOrders.forEach(fo => {
+            const idx = this.orders.findIndex(o => o.id === fo.id);
+            if (idx >= 0) {
+                // Firebase tiene prioridad (más reciente)
+                this.orders[idx] = fo;
+            } else {
+                // Nueva orden desde otro dispositivo
+                this.orders.push(fo);
+            }
+        });
+        
+        const sDoc = await db.collection('settings').doc('main').get();
+        if (sDoc.exists) {
+            this.settings = {...this.settings, ...sDoc.data()};
+        } else {
+            await this.saveSettingsToFirebase();
+        }
+        this.saveToLocalStorage();
+        console.log(`✅ ${this.orders.length} órdenes sincronizadas`);
     }
 
     setupRealtimeListeners() {
         if (!firebaseReady || !db) return;
+        
         db.collection('orders').onSnapshot((snap) => {
             snap.docChanges().forEach(ch => {
                 const data = ch.doc.data();
@@ -148,7 +178,7 @@ class App {
             }
             this.updateSync('synced', 'Sincronizado ✓');
         }, (err) => {
-            console.error('Listener error:', err);
+            console.error('❌ Listener error:', err.message);
             this.updateSync('offline', 'Sin conexión');
         });
 
@@ -172,8 +202,11 @@ class App {
         if (status === 'synced') setTimeout(() => el.classList.add('hidden'), 3000);
     }
 
+    // ✅ CORREGIDO: Siempre retorna un número válido
     async getNextInvoiceNumber() {
         const year = new Date().getFullYear();
+        
+        // Intentar Firebase primero
         if (firebaseReady && db) {
             try {
                 const counterRef = db.collection('counters').doc(`invoice_${year}`);
@@ -184,42 +217,59 @@ class App {
                     return current + 1;
                 });
                 return `FAC-${year}-${String(newNumber).padStart(3,'0')}`;
-            } catch (e) { console.error('Error contador:', e); }
+            } catch (e) { 
+                console.warn('⚠️ Contador Firebase falló, usando local:', e.message);
+            }
         }
-        const count = this.orders.filter(o => {
+        
+        // Fallback local SIEMPRE funciona
+        const yearOrders = this.orders.filter(o => {
             if (!o.invoice) return false;
             const match = o.invoice.match(/FAC-(\d+)-\d+/);
             return match && parseInt(match[1]) === year;
-        }).length + 1;
+        });
+        const count = yearOrders.length + 1;
         return `FAC-${year}-${String(count).padStart(3,'0')}`;
     }
 
+    // ✅ CORREGIDO: Guarda SIEMPRE localmente, Firebase es extra
     async saveOrderToFirebase(order) {
-        if (!firebaseReady || !db) { this.saveToLocalStorage(); return; }
+        // 1. SIEMPRE guardar localmente primero
+        this.saveToLocalStorage();
+        
+        // 2. Intentar Firebase
+        if (!firebaseReady || !db) {
+            console.log('ℹ️ Modo local (Firebase no disponible)');
+            return true;
+        }
+        
         const data = { ...order };
         const id = data.id;
         delete data.id;
         data.lastModified = new Date().toISOString();
         data.modifiedBy = this.userId;
+        
         try {
             this.updateSync('syncing', 'Sincronizando...');
             await db.collection('orders').doc(id.toString()).set(data);
-            this.saveToLocalStorage();
+            this.updateSync('synced', '✓ Sincronizado');
+            return true;
         } catch (e) {
-            console.error('Error Firebase:', e);
-            this.saveToLocalStorage();
+            console.error('❌ Error Firebase:', e.code, e.message);
             this.updateSync('offline', 'Guardado local');
+            return false; // Pero ya está guardado localmente
         }
     }
 
     async saveSettingsToFirebase() {
-        if (!firebaseReady || !db) { this.saveToLocalStorage(); return; }
+        this.saveToLocalStorage();
+        if (!firebaseReady || !db) return true;
         try {
             await db.collection('settings').doc('main').set(this.settings);
-            this.saveToLocalStorage();
+            return true;
         } catch (e) {
-            console.error('Error settings:', e);
-            this.saveToLocalStorage();
+            console.error('Error settings:', e.message);
+            return false;
         }
     }
 
@@ -347,34 +397,91 @@ class App {
         this.nav('form');
     }
 
+    // ✅ CORREGIDO: Añade la orden al array local ANTES de guardar
     async saveNewOrder(e) {
         if (e) e.preventDefault();
+        
         try {
+            // Validar campos obligatorios
+            const plate = document.getElementById('f-plate').value.trim();
+            const brand = document.getElementById('f-brand').value.trim();
+            const name = document.getElementById('f-name').value.trim();
+            const nif = document.getElementById('f-nif').value.trim();
+            const phone = document.getElementById('f-phone').value.trim();
+            const work = document.getElementById('f-work').value.trim();
+            
+            if (!plate || !brand || !name || !nif || !phone || !work) {
+                alert('⚠️ Rellena todos los campos obligatorios (*)');
+                return;
+            }
+            
             const id = Date.now();
             const invoice = await this.getNextInvoiceNumber();
+            
+            if (!invoice) {
+                alert('❌ Error generando número de factura');
+                return;
+            }
+            
             const order = {
-                id: id, invoice: invoice, createdAt: new Date().toISOString(),
-                status: 'active', paid: false, urgent: document.getElementById('f-urgent').checked,
-                veh: { plate: document.getElementById('f-plate').value.toUpperCase(), brand: document.getElementById('f-brand').value, km: document.getElementById('f-km').value || 0 },
-                cli: { name: document.getElementById('f-name').value, nif: document.getElementById('f-nif').value, addr: document.getElementById('f-addr').value, city: document.getElementById('f-city').value, prov: document.getElementById('f-prov').value, cp: document.getElementById('f-cp').value, phone: document.getElementById('f-phone').value },
-                work: document.getElementById('f-work').value, notes: document.getElementById('f-notes').value,
-                photos: this.tempPhotos, timeLogs: [], rate: 0, discount: 0, mats: [],
+                id: id,
+                invoice: invoice,
+                createdAt: new Date().toISOString(),
+                status: 'active',
+                paid: false,
+                urgent: document.getElementById('f-urgent').checked,
+                veh: {
+                    plate: plate.toUpperCase(),
+                    brand: brand,
+                    km: document.getElementById('f-km').value || 0
+                },
+                cli: {
+                    name: name,
+                    nif: nif,
+                    addr: document.getElementById('f-addr').value,
+                    city: document.getElementById('f-city').value,
+                    prov: document.getElementById('f-prov').value,
+                    cp: document.getElementById('f-cp').value,
+                    phone: phone
+                },
+                work: work,
+                notes: document.getElementById('f-notes').value,
+                photos: this.tempPhotos,
+                timeLogs: [],
+                rate: 0,
+                discount: 0,
+                mats: [],
                 totals: { labor:0, mat:0, subtotal:0, discount:0, base:0, iva:0, total:0, profit:0 },
-                sig: this.canvasNew ? this.canvasNew.toDataURL() : '', safe: document.getElementById('f-safe').checked
+                sig: this.canvasNew ? this.canvasNew.toDataURL() : '',
+                safe: document.getElementById('f-safe').checked
             };
-            await this.saveOrderToFirebase(order);
+            
+            // ✅ CRÍTICO: Añadir al array local PRIMERO
+            this.orders.push(order);
+            this.saveToLocalStorage();
+            
+            // Luego intentar Firebase (no bloquea si falla)
+            this.saveOrderToFirebase(order).catch(err => {
+                console.warn('⚠️ No se pudo sincronizar con Firebase:', err.message);
+            });
+            
             this.updateSync('synced', '✅ Orden creada');
             this.nav('main');
+            
         } catch (err) {
-            console.error('Error creando orden:', err);
-            alert('Error: ' + err.message);
+            console.error('❌ Error creando orden:', err);
+            alert('Error al crear la orden: ' + err.message);
         }
     }
 
     openDetail(id) {
         this.currentId = id;
         const o = this.orders.find(x => x.id === id);
-        if (!o) { alert('❌ Orden no encontrada'); this.nav('main'); return; }
+        if (!o) { 
+            alert('❌ Orden no encontrada'); 
+            this.nav('main'); 
+            return; 
+        }
 
         const el = (sel) => document.getElementById(sel);
         el('d-id').innerText = o.invoice;
@@ -441,7 +548,8 @@ class App {
         if (o.runningSince) { alert('⚠️ Ya hay un temporizador en curso.'); return; }
         o.runningSince = new Date().toISOString();
         if (!o.timeLogs) o.timeLogs = [];
-        await this.saveOrderToFirebase(o);
+        this.saveToLocalStorage();
+        this.saveOrderToFirebase(o);
         document.getElementById('btn-start').style.display = 'none';
         document.getElementById('btn-stop').style.display = 'flex';
         this.updateRunningIndicator(o);
@@ -457,7 +565,8 @@ class App {
         if (!o.timeLogs) o.timeLogs = [];
         o.timeLogs.push(log);
         delete o.runningSince;
-        await this.saveOrderToFirebase(o);
+        this.saveToLocalStorage();
+        this.saveOrderToFirebase(o);
         document.getElementById('btn-start').style.display = 'flex';
         document.getElementById('btn-stop').style.display = 'none';
         this.updateRunningIndicator(o);
@@ -548,7 +657,8 @@ class App {
         const log = { id: Date.now(), start: start.toISOString(), end: end.toISOString(), durationMs: end - start, manual: true, note: note };
         if (!o.timeLogs) o.timeLogs = [];
         o.timeLogs.push(log);
-        await this.saveOrderToFirebase(o);
+        this.saveToLocalStorage();
+        this.saveOrderToFirebase(o);
         document.getElementById('modal-manual-time').classList.remove('show');
         this.renderTimeLogs(o.timeLogs);
         this.calcCosts();
@@ -560,7 +670,8 @@ class App {
         const o = this.orders.find(x => x.id === this.currentId);
         if (!o) return;
         o.timeLogs = (o.timeLogs || []).filter(l => l.id !== logId);
-        await this.saveOrderToFirebase(o);
+        this.saveToLocalStorage();
+        this.saveOrderToFirebase(o);
         this.renderTimeLogs(o.timeLogs);
         this.calcCosts();
         this.updateSync('synced', '🗑️ Periodo eliminado');
@@ -610,7 +721,8 @@ class App {
         const o = this.orders.find(x => x.id === this.currentId);
         if (!o) return;
         o.status = 'active';
-        await this.saveOrderToFirebase(o);
+        this.saveToLocalStorage();
+        this.saveOrderToFirebase(o);
         this.updateSync('synced', '🔄 Orden reabierta');
         this.openDetail(this.currentId);
     }
@@ -631,9 +743,10 @@ class App {
                 totals: { labor:0, mat:0, subtotal:0, discount:0, base:0, iva:0, total:0, profit:0 },
                 sig: '', safe: false
             };
+            // ✅ CRÍTICO: Añadir al array local PRIMERO
             this.orders.push(newOrder);
             this.saveToLocalStorage();
-            await this.saveOrderToFirebase(newOrder);
+            this.saveOrderToFirebase(newOrder);
             this.updateSync('synced', '📋 Orden duplicada');
             this.currentId = newId;
             this.openDetail(newId);
@@ -647,7 +760,8 @@ class App {
         const o = this.orders.find(x => x.id === this.currentId);
         if (!o) return;
         o.urgent = document.getElementById('d-urgent').checked;
-        await this.saveOrderToFirebase(o);
+        this.saveToLocalStorage();
+        this.saveOrderToFirebase(o);
     }
 
     async deleteOrder() {
@@ -659,9 +773,14 @@ class App {
         if (!confirm(confirmText)) return;
         try {
             this.updateSync('syncing', 'Eliminando...');
-            if (firebaseReady && db) await db.collection('orders').doc(o.id.toString()).delete();
+            // ✅ Eliminar localmente PRIMERO
             this.orders = this.orders.filter(x => x.id !== o.id);
             this.saveToLocalStorage();
+            // Luego Firebase
+            if (firebaseReady && db) {
+                try { await db.collection('orders').doc(o.id.toString()).delete(); } 
+                catch(e) { console.warn('⚠️ No se pudo eliminar en Firebase:', e.message); }
+            }
             this.updateSync('synced', '🗑️ Orden eliminada');
             this.nav('main');
         } catch (e) {
@@ -670,7 +789,6 @@ class App {
         }
     }
 
-    // ✅ FUNCIÓN FINALIZAR MEJORADA - Para temporizador automáticamente con notificación
     async finishOrder() {
         if (!confirm('¿Finalizar orden? Se habilitará la facturación.')) return;
         const o = this.orders.find(x => x.id === this.currentId);
@@ -695,7 +813,8 @@ class App {
         }
         
         o.status = 'completed';
-        await this.saveOrderToFirebase(o);
+        this.saveToLocalStorage();
+        this.saveOrderToFirebase(o);
         
         if (stoppedTimer) {
             this.updateSync('synced', '✅ Orden finalizada (temporizador parado)');
@@ -805,7 +924,8 @@ class App {
         document.querySelectorAll('.mat-row').forEach(r => {
             o.mats.push({ n: r.querySelector('.mn').value, q: r.querySelector('.mq').value, p: r.querySelector('.mp').value, c: r.querySelector('.mc').value });
         });
-        await this.saveOrderToFirebase(o);
+        this.saveToLocalStorage();
+        this.saveOrderToFirebase(o);
         this.updateSync('synced', '✅ Cambios guardados');
     }
 
@@ -1141,7 +1261,8 @@ class App {
         const o = this.orders.find(x => x.id === id);
         if (!o) return;
         o.paid = !o.paid;
-        await this.saveOrderToFirebase(o);
+        this.saveToLocalStorage();
+        this.saveOrderToFirebase(o);
         this.renderSum();
     }
 
@@ -1328,7 +1449,8 @@ class App {
             const el = document.getElementById(`set-${k}`);
             if (el) this.settings[k] = el.value;
         });
-        await this.saveSettingsToFirebase();
+        this.saveToLocalStorage();
+        this.saveSettingsToFirebase();
         this.updateSync('synced', '✅ Configuración guardada');
     }
 
@@ -1354,7 +1476,8 @@ class App {
         if (isNaN(p) || p < 0) { alert('⚠️ Precio no válido'); return; }
         if (!this.settings.catalog) this.settings.catalog = [];
         this.settings.catalog.push({n, p, c});
-        await this.saveSettingsToFirebase();
+        this.saveToLocalStorage();
+        this.saveSettingsToFirebase();
         this.renderSetCat();
         this.renderCatalogBtns();
         document.getElementById('new-cat-n').value = '';
@@ -1366,7 +1489,8 @@ class App {
     async delCat(i) {
         if (!confirm('¿Eliminar este concepto?')) return;
         this.settings.catalog.splice(i, 1);
-        await this.saveSettingsToFirebase();
+        this.saveToLocalStorage();
+        this.saveSettingsToFirebase();
         this.renderSetCat();
         this.renderCatalogBtns();
     }
@@ -1392,7 +1516,8 @@ class App {
         if (!name || !text) { alert('⚠️ Indica nombre y mensaje'); return; }
         if (!this.settings.templates) this.settings.templates = [];
         this.settings.templates.push({name, text});
-        await this.saveSettingsToFirebase();
+        this.saveToLocalStorage();
+        this.saveSettingsToFirebase();
         this.renderTemplates();
         document.getElementById('new-tpl-name').value = '';
         document.getElementById('new-tpl-text').value = '';
@@ -1402,7 +1527,8 @@ class App {
     async delTemplate(i) {
         if (!confirm('¿Eliminar esta plantilla?')) return;
         this.settings.templates.splice(i, 1);
-        await this.saveSettingsToFirebase();
+        this.saveToLocalStorage();
+        this.saveSettingsToFirebase();
         this.renderTemplates();
     }
 
@@ -1424,27 +1550,38 @@ class App {
             try {
                 const d = JSON.parse(e.target.result);
                 if (!d.orders || !Array.isArray(d.orders)) throw new Error('Formato inválido');
+                
+                // Restaurar localmente PRIMERO
+                this.orders = d.orders || [];
+                this.settings = d.settings || this.settings;
+                this.saveToLocalStorage();
+                
+                // Luego Firebase
                 if (firebaseReady && db) {
-                    this.updateSync('syncing', 'Restaurando...');
-                    const snap = await db.collection('orders').get();
-                    const batch = db.batch();
-                    snap.docs.forEach(doc => batch.delete(doc.ref));
-                    await batch.commit();
-                    for (const order of d.orders) {
-                        const data = { ...order };
-                        const id = data.id;
-                        delete data.id;
-                        await db.collection('orders').doc(id.toString()).set(data);
+                    this.updateSync('syncing', 'Restaurando en la nube...');
+                    try {
+                        const snap = await db.collection('orders').get();
+                        const batch = db.batch();
+                        snap.docs.forEach(doc => batch.delete(doc.ref));
+                        await batch.commit();
+                        for (const order of d.orders) {
+                            const data = { ...order };
+                            const id = data.id;
+                            delete data.id;
+                            await db.collection('orders').doc(id.toString()).set(data);
+                        }
+                        if (d.settings) await db.collection('settings').doc('main').set(d.settings);
+                    } catch (err) {
+                        console.warn('⚠️ No se pudo restaurar en Firebase:', err.message);
                     }
-                    if (d.settings) await db.collection('settings').doc('main').set(d.settings);
-                } else {
-                    this.orders = d.orders || [];
-                    this.settings = d.settings || this.settings;
-                    this.saveToLocalStorage();
                 }
+                
                 alert('✅ Copia restaurada');
                 location.reload();
-            } catch (err) { console.error('Error restaurando:', err); alert('Error: ' + err.message); }
+            } catch (err) { 
+                console.error('Error restaurando:', err); 
+                alert('Error: ' + err.message); 
+            }
         };
         r.readAsText(input.files[0]);
     }
