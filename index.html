@@ -36,7 +36,7 @@
         <div class="content-wrapper">
             <div class="search-box">
                 <span>🔍</span>
-                <input type="text" id="searchInput" placeholder="Buscar matrícula, cliente o factura..." oninput="app.search()">
+                <input type="text" id="searchInput" placeholder="Buscar matrícula, cliente, factura o trabajo..." oninput="app.search()">
             </div>
 
             <button class="btn-float" onclick="app.newOrder()">➕ Nueva Orden de Reparación</button>
@@ -60,26 +60,26 @@
                 <div class="card">
                     <h3>🚗 Vehículo</h3>
                     <div class="form-group">
-                        <label>Matrícula</label>
+                        <label>Matrícula *</label>
                         <input type="text" id="f-plate" class="input-plate" required style="text-transform:uppercase" onblur="app.checkHistory(this.value)" placeholder="Ej: 1234 ABC">
                         <div id="hist-msg" class="alert-ok" style="display:none">✅ Cliente habitual detectado</div>
                     </div>
                     <div class="row">
-                        <div class="col"><label>Marca/Modelo</label><input type="text" id="f-brand" required></div>
-                        <div class="col"><label>Km</label><input type="number" id="f-km"></div>
+                        <div class="col"><label>Marca/Modelo *</label><input type="text" id="f-brand" required></div>
+                        <div class="col"><label>Km</label><input type="number" id="f-km" min="0"></div>
                     </div>
                 </div>
 
                 <div class="card">
                     <h3>👤 Cliente</h3>
-                    <div class="form-group"><label>Nombre Completo</label><input type="text" id="f-name" required></div>
+                    <div class="form-group"><label>Nombre Completo *</label><input type="text" id="f-name" required></div>
                     <div class="form-group">
-                        <label>NIF/CIF</label>
+                        <label>NIF/CIF *</label>
                         <input type="text" id="f-nif" required onblur="app.validateNIF(this)" placeholder="Ej: 12345678A o B12345678">
                         <div id="nif-error" class="alert-error" style="display:none">⚠️ NIF/CIF no válido</div>
                     </div>
                     <div class="row">
-                        <div class="col"><label>Teléfono</label><input type="tel" id="f-phone" required></div>
+                        <div class="col"><label>Teléfono *</label><input type="tel" id="f-phone" required></div>
                         <div class="col">
                             <label>¿Urgente?</label>
                             <label class="chk-label">
@@ -100,7 +100,7 @@
                     <h3>🔧 Trabajo a Realizar</h3>
                     <div class="form-group">
                         <div class="label-with-voice">
-                            <label>Descripción</label>
+                            <label>Descripción *</label>
                             <button type="button" class="btn-voice" onclick="app.voice('f-work')">🎙️</button>
                         </div>
                         <textarea id="f-work" rows="3" required placeholder="Escribe o pulsa el micrófono..."></textarea>
@@ -121,6 +121,7 @@
 
                 <div class="card">
                     <h3>📸 Fotos (Opcional)</h3>
+                    <p class="hint-text">Máximo 5 fotos. Se comprimen automáticamente.</p>
                     <div id="photos-preview" class="photos-grid"></div>
                     <button type="button" class="btn-photo" onclick="app.takePhoto()">📷 Añadir Foto</button>
                     <input type="file" id="photo-input" accept="image/*" capture="environment" style="display:none" onchange="app.handlePhoto(this)">
@@ -183,11 +184,8 @@
                 <div id="detail-photos" class="photos-grid"></div>
             </div>
 
-            <!-- SECCIÓN DE TIEMPOS MEJORADA -->
             <div class="card">
                 <h3>⏱️ Control de Tiempos</h3>
-                
-                <!-- Indicador de tiempo en curso -->
                 <div id="running-indicator" class="running-indicator" style="display:none">
                     <div class="running-dot"></div>
                     <div class="running-info">
@@ -195,22 +193,14 @@
                         <small id="running-since">Iniciado: ...</small>
                     </div>
                 </div>
-                
-                <!-- Botones de control -->
                 <div class="time-controls">
                     <button id="btn-start" class="btn-track start" onclick="app.startTimeLog()">▶ Iniciar</button>
                     <button id="btn-stop" class="btn-track stop" onclick="app.stopTimeLog()" style="display:none">⏹ Parar</button>
                 </div>
-                
-                <!-- Botón añadir tiempo manual -->
                 <button class="btn-link" onclick="app.showManualTimeModal()" style="width:100%; text-align:center; padding:10px; background:var(--surface-alt); border-radius:8px; margin-bottom:15px; border:1px dashed var(--border)">
-                    ➕ Añadir tiempo manual (si olvidaste iniciar)
+                    ➕ Añadir tiempo manual
                 </button>
-                
-                <!-- Lista de periodos -->
                 <div id="time-logs-list" class="logs-list-extended"></div>
-                
-                <!-- Total acumulado -->
                 <div class="total-display">
                     <div>Total acumulado:</div>
                     <div><span id="total-hours-display">0h 00m</span></div>
@@ -221,7 +211,7 @@
                 <h3>💰 Costes</h3>
                 <div class="form-group">
                     <label>Tarifa Hora (€)</label>
-                    <input type="number" id="d-rate" step="0.01" oninput="app.calcCosts()">
+                    <input type="number" id="d-rate" step="0.01" min="0" oninput="app.calcCosts()">
                 </div>
                 <div class="form-group">
                     <label>Descuento (%)</label>
@@ -238,7 +228,7 @@
                     <div class="bs-row divider"><span>Base Imponible</span><span id="t-base">0.00 €</span></div>
                     <div class="bs-row"><span>IVA (21%)</span><span id="t-iva">0.00 €</span></div>
                     <div class="bs-row total"><span>TOTAL</span><span id="t-total">0.00 €</span></div>
-                    <div class="bs-row profit"><span>💵 Beneficio</span><span id="t-profit">0.00 €</span></div>
+                    <div class="bs-row profit"><span>💵 Margen Bruto</span><span id="t-profit">0.00 €</span></div>
                 </div>
             </div>
 
@@ -265,7 +255,7 @@
                 <div class="stat-box main"><h4>Facturado</h4><p id="s-tot">0€</p></div>
                 <div class="stat-box"><h4>Base</h4><p id="s-base">0€</p></div>
                 <div class="stat-box"><h4>IVA</h4><p id="s-iva">0€</p></div>
-                <div class="stat-box success"><h4>Beneficio</h4><p id="s-profit">0€</p></div>
+                <div class="stat-box success"><h4>Margen</h4><p id="s-profit">0€</p></div>
                 <div class="stat-box warning"><h4>Cobrado</h4><p id="s-paid">0€</p></div>
                 <div class="stat-box danger"><h4>Pendiente</h4><p id="s-pending">0€</p></div>
             </div>
@@ -283,25 +273,27 @@
             <button class="btn-back" onclick="app.nav('main')">← Volver</button>
             <h2>Resumen Anual</h2>
         </header>
-        <div class="content-wrapper">
-            <input type="number" id="annual-year" class="input-date" onchange="app.renderAnnual()" placeholder="2026">
+        <div class="content-wrapper pb-100">
+            <input type="number" id="annual-year" class="input-date" onchange="app.renderAnnual()" placeholder="2026" min="2020" max="2100">
             <div class="stats-grid-extended">
                 <div class="stat-box main"><h4>Total Año</h4><p id="a-tot">0€</p></div>
-                <div class="stat-box success"><h4>Beneficio</h4><p id="a-profit">0€</p></div>
+                <div class="stat-box success"><h4>Margen</h4><p id="a-profit">0€</p></div>
                 <div class="stat-box"><h4>Órdenes</h4><p id="a-count">0</p></div>
                 <div class="stat-box warning"><h4>Ticket Medio</h4><p id="a-avg">0€</p></div>
+                <div class="stat-box"><h4>🏆 Mejor Mes</h4><p id="a-best-month">-</p></div>
+                <div class="stat-box"><h4>⏱️ Horas Totales</h4><p id="a-hours">0h</p></div>
             </div>
             <div class="card">
                 <h3>🏆 Top Clientes</h3>
                 <div id="a-top-clients"></div>
             </div>
             <div class="card">
-                <h3>🔧 Materiales más vendidos</h3>
+                <h3>🔧 Materiales más usados</h3>
                 <div id="a-top-materials"></div>
             </div>
             <div class="card">
-                <h3>📅 Calendario Anual</h3>
-                <div id="a-calendar" class="calendar-grid"></div>
+                <h3>📅 Facturación Mensual</h3>
+                <div id="a-monthly-chart" class="monthly-chart"></div>
             </div>
         </div>
     </div>
@@ -336,8 +328,8 @@
                 <div class="cat-form">
                     <input type="text" id="new-cat-n" placeholder="Nombre">
                     <div class="row">
-                        <input type="number" id="new-cat-p" placeholder="Venta €" step="0.01">
-                        <input type="number" id="new-cat-c" placeholder="Coste €" step="0.01">
+                        <input type="number" id="new-cat-p" placeholder="Venta €" step="0.01" min="0">
+                        <input type="number" id="new-cat-c" placeholder="Coste €" step="0.01" min="0">
                     </div>
                     <button class="btn-add" onclick="app.addCat()">Añadir</button>
                 </div>
@@ -345,10 +337,10 @@
 
             <div class="card">
                 <h3>📱 Plantillas WhatsApp</h3>
-                <p class="hint-text">Crea mensajes predefinidos. Usa {nombre}, {matricula}, {total} como variables.</p>
+                <p class="hint-text">Variables: {nombre}, {matricula}, {total}, {trabajo}</p>
                 <div id="set-templates-list" class="templates-list"></div>
                 <div class="cat-form">
-                    <input type="text" id="new-tpl-name" placeholder="Nombre (ej: Vehículo listo)">
+                    <input type="text" id="new-tpl-name" placeholder="Nombre">
                     <textarea id="new-tpl-text" rows="2" placeholder="Mensaje..."></textarea>
                     <button class="btn-add" onclick="app.addTemplate()">Añadir plantilla</button>
                 </div>
@@ -373,27 +365,22 @@
                 <button class="btn-close" onclick="document.getElementById('modal-manual-time').classList.remove('show')">×</button>
             </div>
             <div class="modal-body">
-                <p class="hint-text">Introduce la fecha y hora de inicio y fin del periodo trabajado.</p>
-                
+                <p class="hint-text">Introduce la fecha y hora de inicio y fin.</p>
                 <div class="form-group">
                     <label>📅 Fecha y Hora de Inicio</label>
                     <input type="datetime-local" id="manual-start" step="60">
                 </div>
-                
                 <div class="form-group">
                     <label>📅 Fecha y Hora de Fin</label>
                     <input type="datetime-local" id="manual-end" step="60">
                 </div>
-                
                 <div class="form-group">
                     <label>📝 Nota (opcional)</label>
                     <input type="text" id="manual-note" placeholder="Ej: Cambio de aceite">
                 </div>
-                
                 <div class="manual-preview" id="manual-preview" style="display:none">
                     <div><strong>Duración:</strong> <span id="manual-duration">-</span></div>
                 </div>
-                
                 <button class="btn-primary" onclick="app.saveManualTime()">💾 Guardar Periodo</button>
             </div>
         </div>
@@ -403,7 +390,7 @@
     <div id="modal-hist" class="modal" onclick="if(event.target===this)this.classList.remove('show')">
         <div class="modal-content">
             <div class="modal-head">
-                <h3>Historial</h3>
+                <h3>Historial del Vehículo</h3>
                 <button class="btn-close" onclick="document.getElementById('modal-hist').classList.remove('show')">×</button>
             </div>
             <div id="hist-content" class="modal-body"></div>
@@ -420,7 +407,7 @@
             <div class="modal-body">
                 <div id="wa-templates-list"></div>
                 <div class="form-group" style="margin-top:15px">
-                    <label>O escribe tu propio mensaje:</label>
+                    <label>O escribe tu mensaje:</label>
                     <textarea id="wa-custom" rows="4" placeholder="Mensaje personalizado..."></textarea>
                 </div>
                 <button class="btn-whatsapp" onclick="app.sendWhatsApp()">📤 Enviar</button>
