@@ -1,8 +1,5 @@
 const { jsPDF } = window.jspdf;
 
-// ============================================
-// 🔥 FIREBASE CONFIG
-// ============================================
 const firebaseConfig = {
     apiKey: "AIzaSyCLp5CGnQlzHk74BURQHnbbPXjLR9f0IY0",
     authDomain: "app-fullcamper.firebaseapp.com",
@@ -25,9 +22,6 @@ try {
     console.error('❌ Firebase error:', err);
 }
 
-// ============================================
-// APP CLASS
-// ============================================
 class App {
     constructor() {
         this.orders = [];
@@ -53,46 +47,34 @@ class App {
         this.MAX_PHOTOS = 5;
     }
 
-    // ============================================
-    // INICIALIZACIÓN
-    // ============================================
     async init() {
         try {
             this.loadFromLocalStorage();
-            
             if (firebaseReady && db) {
                 await this.loadFromFirebase();
                 this.setupRealtimeListeners();
             }
-            
-            // Canvas firma
             this.canvasNew = document.getElementById('sig-canvas-new');
             if (this.canvasNew) {
                 this.ctxNew = this.canvasNew.getContext('2d');
                 this.setupSignature();
             }
-            
-            // UI
             this.loadSettingsUI();
             this.renderCatalogBtns();
             this.renderList();
             
-            // Fechas por defecto
             const now = new Date();
             const monthInput = document.getElementById('sum-month');
             if (monthInput) monthInput.value = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`;
             const yearInput = document.getElementById('annual-year');
             if (yearInput) yearInput.value = now.getFullYear();
             
-            // Listeners tiempo manual
             const manualStart = document.getElementById('manual-start');
             const manualEnd = document.getElementById('manual-end');
             if (manualStart) manualStart.addEventListener('change', () => this.updateManualPreview());
             if (manualEnd) manualEnd.addEventListener('change', () => this.updateManualPreview());
             
-            // ✅ CORRECCIÓN: Verificar si hay cronómetro en curso al iniciar
             this.checkRunningTimers();
-            
             this.updateSync('synced', 'Listo ✓');
             console.log('✅ App init OK');
         } catch (err) {
@@ -101,7 +83,6 @@ class App {
         }
     }
 
-    // ✅ NUEVO: Verifica si hay cronómetros en curso al cargar
     checkRunningTimers() {
         const runningOrder = this.orders.find(o => o.runningSince);
         if (runningOrder && document.getElementById('screen-detail').classList.contains('active')) {
@@ -109,18 +90,13 @@ class App {
         }
     }
 
-    // ============================================
-    // DATOS - LOCALSTORAGE
-    // ============================================
     loadFromLocalStorage() {
         try {
             const o = localStorage.getItem('taller_orders');
             if (o) this.orders = JSON.parse(o);
             const s = localStorage.getItem('taller_settings');
             if (s) this.settings = {...this.settings, ...JSON.parse(s)};
-        } catch (e) { 
-            console.error('Error localStorage:', e); 
-        }
+        } catch (e) { console.error('Error localStorage:', e); }
     }
 
     saveToLocalStorage() {
@@ -128,16 +104,13 @@ class App {
             localStorage.setItem('taller_orders', JSON.stringify(this.orders));
             localStorage.setItem('taller_settings', JSON.stringify(this.settings));
         } catch (e) { 
-            console.error('Error guardando localStorage:', e);
+            console.error('Error guardando:', e);
             if (e.name === 'QuotaExceededError') {
-                alert('⚠️ Almacenamiento lleno. Haz una copia de seguridad y libera espacio.');
+                alert('⚠️ Almacenamiento lleno. Haz copia de seguridad.');
             }
         }
     }
 
-    // ============================================
-    // DATOS - FIREBASE
-    // ============================================
     async loadFromFirebase() {
         try {
             const snap = await db.collection('orders').get();
@@ -147,14 +120,11 @@ class App {
             else await this.saveSettingsToFirebase();
             this.saveToLocalStorage();
             console.log(`✅ ${this.orders.length} órdenes cargadas`);
-        } catch (e) { 
-            console.error('Error Firebase:', e); 
-        }
+        } catch (e) { console.error('Error Firebase:', e); }
     }
 
     setupRealtimeListeners() {
         if (!firebaseReady || !db) return;
-        
         db.collection('orders').onSnapshot((snap) => {
             snap.docChanges().forEach(ch => {
                 const data = ch.doc.data();
@@ -202,7 +172,6 @@ class App {
         if (status === 'synced') setTimeout(() => el.classList.add('hidden'), 3000);
     }
 
-    // ✅ CORRECCIÓN: Numeración atómica mejorada
     async getNextInvoiceNumber() {
         const year = new Date().getFullYear();
         if (firebaseReady && db) {
@@ -215,11 +184,8 @@ class App {
                     return current + 1;
                 });
                 return `FAC-${year}-${String(newNumber).padStart(3,'0')}`;
-            } catch (e) { 
-                console.error('Error contador Firebase:', e); 
-            }
+            } catch (e) { console.error('Error contador:', e); }
         }
-        // Fallback local mejorado
         const count = this.orders.filter(o => {
             if (!o.invoice) return false;
             const match = o.invoice.match(/FAC-(\d+)-\d+/);
@@ -229,10 +195,7 @@ class App {
     }
 
     async saveOrderToFirebase(order) {
-        if (!firebaseReady || !db) { 
-            this.saveToLocalStorage(); 
-            return; 
-        }
+        if (!firebaseReady || !db) { this.saveToLocalStorage(); return; }
         const data = { ...order };
         const id = data.id;
         delete data.id;
@@ -250,10 +213,7 @@ class App {
     }
 
     async saveSettingsToFirebase() {
-        if (!firebaseReady || !db) { 
-            this.saveToLocalStorage(); 
-            return; 
-        }
+        if (!firebaseReady || !db) { this.saveToLocalStorage(); return; }
         try {
             await db.collection('settings').doc('main').set(this.settings);
             this.saveToLocalStorage();
@@ -263,47 +223,23 @@ class App {
         }
     }
 
-    // ============================================
-    // FIRMA
-    // ============================================
     setupSignature() {
         if (!this.canvasNew || !this.ctxNew) return;
         const canvas = this.canvasNew;
         const ctx = this.ctxNew;
         let drawing = false;
-        ctx.lineWidth = 2; 
-        ctx.lineCap = 'round'; 
-        ctx.strokeStyle = '#000';
-        
+        ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.strokeStyle = '#000';
         const getPos = (e) => {
             const rect = canvas.getBoundingClientRect();
             const scaleX = canvas.width / rect.width;
             const scaleY = canvas.height / rect.height;
             const cx = e.touches ? e.touches[0].clientX : e.clientX;
             const cy = e.touches ? e.touches[0].clientY : e.clientY;
-            return { 
-                x: (cx - rect.left) * scaleX, 
-                y: (cy - rect.top) * scaleY 
-            };
+            return { x: (cx - rect.left) * scaleX, y: (cy - rect.top) * scaleY };
         };
-        
-        const start = (e) => { 
-            if (e.type === 'touchstart') e.preventDefault(); 
-            drawing = true; 
-            const {x,y} = getPos(e); 
-            ctx.beginPath(); 
-            ctx.moveTo(x, y); 
-        };
-        const draw = (e) => { 
-            if (!drawing) return; 
-            if (e.type === 'touchmove') e.preventDefault(); 
-            const {x,y} = getPos(e); 
-            ctx.lineTo(x, y); 
-            ctx.stroke(); 
-        };
+        const start = (e) => { if (e.type === 'touchstart') e.preventDefault(); drawing = true; const {x,y} = getPos(e); ctx.beginPath(); ctx.moveTo(x, y); };
+        const draw = (e) => { if (!drawing) return; if (e.type === 'touchmove') e.preventDefault(); const {x,y} = getPos(e); ctx.lineTo(x, y); ctx.stroke(); };
         const end = () => { drawing = false; };
-        
-        // ✅ CORRECCIÓN: Evitar listeners duplicados
         canvas.onmousedown = start;
         canvas.onmousemove = draw;
         canvas.onmouseup = end;
@@ -314,52 +250,35 @@ class App {
     }
 
     clearSig() {
-        if (this.ctxNew && this.canvasNew) {
-            this.ctxNew.clearRect(0, 0, this.canvasNew.width, this.canvasNew.height);
-        }
+        if (this.ctxNew && this.canvasNew) this.ctxNew.clearRect(0, 0, this.canvasNew.width, this.canvasNew.height);
     }
 
-    // ============================================
-    // VALIDACIÓN NIF MEJORADA
-    // ============================================
     validateNIF(input) {
         const value = input.value.toUpperCase().trim();
         const errorDiv = document.getElementById('nif-error');
-        if (!value) { 
-            if (errorDiv) errorDiv.style.display = 'none'; 
-            return true; 
-        }
-        
+        if (!value) { if (errorDiv) errorDiv.style.display = 'none'; return true; }
         const dniRegex = /^[0-9]{8}[A-Z]$/;
         const nieRegex = /^[XYZ][0-9]{7}[A-Z]$/;
         const cifRegex = /^[ABCDEFGHJKLMNPQRSUVW][0-9]{7}[0-9A-J]$/;
-        
         let valid = false;
-        
         if (dniRegex.test(value)) {
-            // Validar letra de control DNI
             const dniLetters = "TRWAGMYFPDXBNJZSQVHLCKE";
             const number = parseInt(value.substring(0, 8));
             const letter = value.substring(8);
             valid = dniLetters[number % 23] === letter;
         } else if (nieRegex.test(value)) {
-            // NIE: validar letra
             const nieMap = {X:'0', Y:'1', Z:'2'};
             const nieLetters = "TRWAGMYFPDXBNJZSQVHLCKE";
             const number = parseInt(nieMap[value[0]] + value.substring(1, 8));
             const letter = value.substring(8);
             valid = nieLetters[number % 23] === letter;
         } else if (cifRegex.test(value)) {
-            valid = true; // CIF válido por formato
+            valid = true;
         }
-        
         if (errorDiv) errorDiv.style.display = valid ? 'none' : 'block';
         return valid;
     }
 
-    // ============================================
-    // NAVEGACIÓN
-    // ============================================
     nav(screen) {
         document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
         const target = document.getElementById(`screen-${screen}`);
@@ -370,16 +289,11 @@ class App {
         if (screen === 'annual') this.renderAnnual();
     }
 
-    // ============================================
-    // LISTAS - BÚSQUEDA MEJORADA
-    // ============================================
     renderList(filter = '') {
         const act = document.getElementById('list-active');
         const done = document.getElementById('list-done');
         if (!act || !done) return;
-        act.innerHTML = ''; 
-        done.innerHTML = '';
-        
+        act.innerHTML = ''; done.innerHTML = '';
         const f = this.orders.filter(o => {
             if (!filter) return true;
             const search = filter.toLowerCase();
@@ -403,33 +317,22 @@ class App {
                 const div = document.createElement('div');
                 div.className = 'order-card' + (o.urgent ? ' urgent' : '');
                 const workPreview = (o.work||'').substring(0,40);
-                div.innerHTML = `
-                    <h4>${o.veh.plate} ${o.urgent ? '⚡' : ''}</h4>
-                    <p><strong>${o.cli.name}</strong> • ${workPreview}${workPreview.length >= 40 ? '...' : ''}</p>
-                `;
+                div.innerHTML = `<h4>${o.veh.plate} ${o.urgent ? '⚡' : ''}</h4><p><strong>${o.cli.name}</strong> • ${workPreview}${workPreview.length >= 40 ? '...' : ''}</p>`;
                 div.onclick = () => this.openDetail(o.id);
                 act.appendChild(div);
             } else {
                 const div = document.createElement('div');
                 div.className = 'simple-item' + (o.paid ? '' : ' unpaid') + (o.urgent ? ' urgent' : '');
                 const icon = o.paid ? '✅' : '💳';
-                div.innerHTML = `
-                    <span><strong>${o.veh.plate}</strong> ${o.cli.name} ${icon}</span> 
-                    <span style="color:var(--success); font-weight:bold">${(o.totals?.total||0).toFixed(0)}€</span>
-                `;
+                div.innerHTML = `<span><strong>${o.veh.plate}</strong> ${o.cli.name} ${icon}</span> <span style="color:var(--success); font-weight:bold">${(o.totals?.total||0).toFixed(0)}€</span>`;
                 div.onclick = () => this.openDetail(o.id);
                 done.appendChild(div);
             }
         });
     }
 
-    search() { 
-        this.renderList(document.getElementById('searchInput').value); 
-    }
+    search() { this.renderList(document.getElementById('searchInput').value); }
 
-    // ============================================
-    // NUEVA ORDEN
-    // ============================================
     newOrder() {
         const form = document.getElementById('form-new');
         if (form) form.reset();
@@ -449,63 +352,31 @@ class App {
         try {
             const id = Date.now();
             const invoice = await this.getNextInvoiceNumber();
-            
             const order = {
-                id: id,
-                invoice: invoice,
-                createdAt: new Date().toISOString(),
-                status: 'active',
-                paid: false,
-                urgent: document.getElementById('f-urgent').checked,
-                veh: {
-                    plate: document.getElementById('f-plate').value.toUpperCase(),
-                    brand: document.getElementById('f-brand').value,
-                    km: document.getElementById('f-km').value || 0
-                },
-                cli: {
-                    name: document.getElementById('f-name').value,
-                    nif: document.getElementById('f-nif').value,
-                    addr: document.getElementById('f-addr').value,
-                    city: document.getElementById('f-city').value,
-                    prov: document.getElementById('f-prov').value,
-                    cp: document.getElementById('f-cp').value,
-                    phone: document.getElementById('f-phone').value
-                },
-                work: document.getElementById('f-work').value,
-                notes: document.getElementById('f-notes').value,
-                photos: this.tempPhotos,
-                timeLogs: [],
-                rate: 0,
-                discount: 0,
-                mats: [],
+                id: id, invoice: invoice, createdAt: new Date().toISOString(),
+                status: 'active', paid: false, urgent: document.getElementById('f-urgent').checked,
+                veh: { plate: document.getElementById('f-plate').value.toUpperCase(), brand: document.getElementById('f-brand').value, km: document.getElementById('f-km').value || 0 },
+                cli: { name: document.getElementById('f-name').value, nif: document.getElementById('f-nif').value, addr: document.getElementById('f-addr').value, city: document.getElementById('f-city').value, prov: document.getElementById('f-prov').value, cp: document.getElementById('f-cp').value, phone: document.getElementById('f-phone').value },
+                work: document.getElementById('f-work').value, notes: document.getElementById('f-notes').value,
+                photos: this.tempPhotos, timeLogs: [], rate: 0, discount: 0, mats: [],
                 totals: { labor:0, mat:0, subtotal:0, discount:0, base:0, iva:0, total:0, profit:0 },
-                sig: this.canvasNew ? this.canvasNew.toDataURL() : '',
-                safe: document.getElementById('f-safe').checked
+                sig: this.canvasNew ? this.canvasNew.toDataURL() : '', safe: document.getElementById('f-safe').checked
             };
-            
             await this.saveOrderToFirebase(order);
             this.updateSync('synced', '✅ Orden creada');
             this.nav('main');
         } catch (err) {
             console.error('Error creando orden:', err);
-            alert('Error al crear la orden: ' + err.message);
+            alert('Error: ' + err.message);
         }
     }
 
-    // ============================================
-    // DETALLE
-    // ============================================
     openDetail(id) {
         this.currentId = id;
         const o = this.orders.find(x => x.id === id);
-        if (!o) {
-            alert('❌ Orden no encontrada');
-            this.nav('main');
-            return;
-        }
+        if (!o) { alert('❌ Orden no encontrada'); this.nav('main'); return; }
 
         const el = (sel) => document.getElementById(sel);
-        
         el('d-id').innerText = o.invoice;
         el('d-veh').innerText = `${o.veh.plate} | ${o.veh.brand} (${o.veh.km||0}km)`;
         el('d-loc').innerText = `${o.cli.city||''} ${o.cli.prov ? '('+o.cli.prov+')' : ''} ${o.cli.cp||''}`.trim() || 'Sin ubicación';
@@ -564,58 +435,34 @@ class App {
         document.getElementById('modal-photo').classList.add('show');
     }
 
-    // ============================================
-    // CONTROL DE TIEMPOS
-    // ============================================
     async startTimeLog() {
         const o = this.orders.find(x => x.id === this.currentId);
         if (!o) return;
-        
-        if (o.runningSince) {
-            alert('⚠️ Ya hay un temporizador en curso.');
-            return;
-        }
-        
+        if (o.runningSince) { alert('⚠️ Ya hay un temporizador en curso.'); return; }
         o.runningSince = new Date().toISOString();
         if (!o.timeLogs) o.timeLogs = [];
-        
         await this.saveOrderToFirebase(o);
-        
         document.getElementById('btn-start').style.display = 'none';
         document.getElementById('btn-stop').style.display = 'flex';
         this.updateRunningIndicator(o);
-        
         this.updateSync('synced', '▶️ Temporizador iniciado');
     }
 
     async stopTimeLog() {
         const o = this.orders.find(x => x.id === this.currentId);
         if (!o || !o.runningSince) return;
-        
         const start = new Date(o.runningSince);
         const end = new Date();
-        
-        const log = {
-            id: Date.now(),
-            start: start.toISOString(),
-            end: end.toISOString(),
-            durationMs: end - start,
-            manual: false,
-            note: ''
-        };
-        
+        const log = { id: Date.now(), start: start.toISOString(), end: end.toISOString(), durationMs: end - start, manual: false, note: '' };
         if (!o.timeLogs) o.timeLogs = [];
         o.timeLogs.push(log);
         delete o.runningSince;
-        
         await this.saveOrderToFirebase(o);
-        
         document.getElementById('btn-start').style.display = 'flex';
         document.getElementById('btn-stop').style.display = 'none';
         this.updateRunningIndicator(o);
         this.renderTimeLogs(o.timeLogs);
         this.calcCosts();
-        
         this.updateSync('synced', '⏹️ Periodo guardado');
     }
 
@@ -624,34 +471,21 @@ class App {
         const sinceEl = document.getElementById('running-since');
         const btnStart = document.getElementById('btn-start');
         const btnStop = document.getElementById('btn-stop');
-        
         if (!indicator || !sinceEl) return;
-        
-        if (this.runningTimer) {
-            clearInterval(this.runningTimer);
-            this.runningTimer = null;
-        }
-        
+        if (this.runningTimer) { clearInterval(this.runningTimer); this.runningTimer = null; }
         if (o && o.runningSince) {
             indicator.style.display = 'flex';
             if (btnStart) btnStart.style.display = 'none';
             if (btnStop) btnStop.style.display = 'flex';
-            
             const startDate = new Date(o.runningSince);
-            
             const updateDisplay = () => {
                 const now = new Date();
                 const diffMs = now - startDate;
                 const hours = Math.floor(diffMs / 3600000);
                 const mins = Math.floor((diffMs % 3600000) / 60000);
                 const secs = Math.floor((diffMs % 60000) / 1000);
-                
-                sinceEl.innerHTML = `
-                    Iniciado: ${startDate.toLocaleDateString('es-ES')} a las ${startDate.toLocaleTimeString('es-ES', {hour:'2-digit', minute:'2-digit'})}<br>
-                    <strong style="font-size:16px">${String(hours).padStart(2,'0')}:${String(mins).padStart(2,'0')}:${String(secs).padStart(2,'0')}</strong>
-                `;
+                sinceEl.innerHTML = `Iniciado: ${startDate.toLocaleDateString('es-ES')} a las ${startDate.toLocaleTimeString('es-ES', {hour:'2-digit', minute:'2-digit'})}<br><strong style="font-size:16px">${String(hours).padStart(2,'0')}:${String(mins).padStart(2,'0')}:${String(secs).padStart(2,'0')}</strong>`;
             };
-            
             updateDisplay();
             this.runningTimer = setInterval(updateDisplay, 1000);
         } else {
@@ -663,24 +497,15 @@ class App {
 
     showManualTimeModal() {
         const now = new Date();
-        const today9 = new Date(now);
-        today9.setHours(9, 0, 0, 0);
-        const today10 = new Date(now);
-        today10.setHours(10, 0, 0, 0);
-        
+        const today9 = new Date(now); today9.setHours(9, 0, 0, 0);
+        const today10 = new Date(now); today10.setHours(10, 0, 0, 0);
         const manualStart = document.getElementById('manual-start');
         const manualEnd = document.getElementById('manual-end');
         const manualNote = document.getElementById('manual-note');
-        
-        const toLocalISO = (date) => {
-            const offset = date.getTimezoneOffset() * 60000;
-            return new Date(date.getTime() - offset).toISOString().slice(0, 16);
-        };
-        
+        const toLocalISO = (date) => new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
         manualStart.value = toLocalISO(today9);
         manualEnd.value = toLocalISO(today10);
         manualNote.value = '';
-        
         this.updateManualPreview();
         document.getElementById('modal-manual-time').classList.add('show');
     }
@@ -690,20 +515,10 @@ class App {
         const endVal = document.getElementById('manual-end').value;
         const preview = document.getElementById('manual-preview');
         const durationEl = document.getElementById('manual-duration');
-        
-        if (!startVal || !endVal) {
-            preview.style.display = 'none';
-            return;
-        }
-        
+        if (!startVal || !endVal) { preview.style.display = 'none'; return; }
         const start = new Date(startVal);
         const end = new Date(endVal);
-        
-        if (isNaN(start.getTime()) || isNaN(end.getTime())) {
-            preview.style.display = 'none';
-            return;
-        }
-        
+        if (isNaN(start.getTime()) || isNaN(end.getTime())) { preview.style.display = 'none'; return; }
         if (end <= start) {
             preview.style.display = 'block';
             preview.style.background = 'var(--danger-light)';
@@ -711,15 +526,12 @@ class App {
             durationEl.innerText = '⚠️ La hora de fin debe ser posterior';
             return;
         }
-        
         preview.style.display = 'block';
         preview.style.background = 'var(--success-light)';
         preview.style.borderColor = 'var(--success)';
-        
         const diffMs = end - start;
         const hours = Math.floor(diffMs / 3600000);
         const mins = Math.round((diffMs % 3600000) / 60000);
-        
         durationEl.innerText = `${hours}h ${String(mins).padStart(2,'0')}min (${(diffMs/3600000).toFixed(2)} horas)`;
     }
 
@@ -727,56 +539,30 @@ class App {
         const startVal = document.getElementById('manual-start').value;
         const endVal = document.getElementById('manual-end').value;
         const note = document.getElementById('manual-note').value.trim();
-        
-        if (!startVal || !endVal) {
-            alert('⚠️ Indica fecha/hora de inicio y fin');
-            return;
-        }
-        
+        if (!startVal || !endVal) { alert('⚠️ Indica fecha/hora de inicio y fin'); return; }
         const start = new Date(startVal);
         const end = new Date(endVal);
-        
-        if (end <= start) {
-            alert('⚠️ La hora de fin debe ser posterior');
-            return;
-        }
-        
+        if (end <= start) { alert('⚠️ La hora de fin debe ser posterior'); return; }
         const o = this.orders.find(x => x.id === this.currentId);
         if (!o) return;
-        
-        const log = {
-            id: Date.now(),
-            start: start.toISOString(),
-            end: end.toISOString(),
-            durationMs: end - start,
-            manual: true,
-            note: note
-        };
-        
+        const log = { id: Date.now(), start: start.toISOString(), end: end.toISOString(), durationMs: end - start, manual: true, note: note };
         if (!o.timeLogs) o.timeLogs = [];
         o.timeLogs.push(log);
-        
         await this.saveOrderToFirebase(o);
-        
         document.getElementById('modal-manual-time').classList.remove('show');
         this.renderTimeLogs(o.timeLogs);
         this.calcCosts();
-        
         this.updateSync('synced', '✅ Tiempo manual añadido');
     }
 
     async deleteTimeLog(logId) {
         if (!confirm('¿Eliminar este periodo de tiempo?')) return;
-        
         const o = this.orders.find(x => x.id === this.currentId);
         if (!o) return;
-        
         o.timeLogs = (o.timeLogs || []).filter(l => l.id !== logId);
         await this.saveOrderToFirebase(o);
-        
         this.renderTimeLogs(o.timeLogs);
         this.calcCosts();
-        
         this.updateSync('synced', '🗑️ Periodo eliminado');
     }
 
@@ -784,25 +570,21 @@ class App {
         const c = document.getElementById('time-logs-list');
         if (!c) return;
         c.innerHTML = '';
-        
         let totalMs = 0;
         const sortedLogs = [...(logs || [])].sort((a,b) => new Date(b.start) - new Date(a.start));
-        
         if (sortedLogs.length === 0) {
             c.innerHTML = '<p style="text-align:center; color:var(--text-muted); padding:20px; font-size:13px">No hay periodos registrados</p>';
         }
-        
         sortedLogs.forEach(log => {
             totalMs += log.durationMs;
             const start = new Date(log.start);
             const end = new Date(log.end);
             const hours = Math.floor(log.durationMs / 3600000);
             const mins = Math.round((log.durationMs % 3600000) / 60000);
-            
             const div = document.createElement('div');
             div.className = 'log-item-extended' + (log.manual ? ' manual' : '');
             div.innerHTML = `
-                <button class="log-delete" onclick="app.deleteTimeLog(${log.id})" title="Eliminar periodo">×</button>
+                <button class="log-delete" onclick="app.deleteTimeLog(${log.id})" title="Eliminar">×</button>
                 <div class="log-header">
                     <span class="log-date">${start.toLocaleDateString('es-ES', {weekday:'short', day:'numeric', month:'short'})}</span>
                     <span class="log-duration">+${hours}h ${String(mins).padStart(2,'0')}m</span>
@@ -816,20 +598,15 @@ class App {
             `;
             c.appendChild(div);
         });
-        
         const totalHours = Math.floor(totalMs / 3600000);
         const totalMins = Math.round((totalMs % 3600000) / 60000);
         document.getElementById('total-hours-display').innerText = `${totalHours}h ${String(totalMins).padStart(2,'0')}m`;
-        
         const o = this.orders.find(x => x.id === this.currentId);
         if (o) o.totalHoursDecimal = totalMs / 3600000;
     }
 
-    // ============================================
-    // FUNCIONES DE ORDEN
-    // ============================================
     async reopenOrder() {
-        if (!confirm('¿Reabrir esta orden? Volverá al estado activo.')) return;
+        if (!confirm('¿Reabrir esta orden?')) return;
         const o = this.orders.find(x => x.id === this.currentId);
         if (!o) return;
         o.status = 'active';
@@ -838,72 +615,31 @@ class App {
         this.openDetail(this.currentId);
     }
 
-    // ✅ CORRECCIÓN CRÍTICA: Duplicar orden
     async duplicateOrder() {
         const o = this.orders.find(x => x.id === this.currentId);
         if (!o) return;
-        
-        const confirmMsg = 
-            `¿Duplicar orden de ${o.cli.name} (${o.veh.plate})?\n\n` +
-            `✅ Se conservarán:\n` +
-            `• Datos del cliente\n` +
-            `• Datos del vehículo\n` +
-            `• Tarifa por hora\n\n` +
-            `❌ Se limpiarán:\n` +
-            `• Trabajo, observaciones, tiempos\n` +
-            `• Materiales, fotos, firma\n\n` +
-            `Pulsa ACEPTAR para continuar.`;
-        
+        const confirmMsg = `¿Duplicar orden de ${o.cli.name} (${o.veh.plate})?\n\n✅ Se conservarán:\n• Cliente, vehículo, tarifa\n\n❌ Se limpiarán:\n• Trabajo, observaciones, tiempos\n• Materiales, fotos, firma\n\nPulsa ACEPTAR.`;
         if (!confirm(confirmMsg)) return;
-        
         try {
             const newId = Date.now();
             const invoice = await this.getNextInvoiceNumber();
-            
             const newOrder = {
-                id: newId,
-                invoice: invoice,
-                createdAt: new Date().toISOString(),
-                status: 'active',
-                paid: false,
-                urgent: false,
-                
-                // ✅ Conservar
-                veh: { ...o.veh },
-                cli: { ...o.cli },
-                rate: o.rate || 0,
-                discount: 0,
-                
-                // ❌ Limpiar
-                work: '',
-                notes: '',
-                photos: [],
-                timeLogs: [],
-                mats: [],
-                totals: { 
-                    labor:0, mat:0, subtotal:0, discount:0, 
-                    base:0, iva:0, total:0, profit:0 
-                },
-                sig: '',
-                safe: false
+                id: newId, invoice: invoice, createdAt: new Date().toISOString(),
+                status: 'active', paid: false, urgent: false,
+                veh: { ...o.veh }, cli: { ...o.cli }, rate: o.rate || 0, discount: 0,
+                work: '', notes: '', photos: [], timeLogs: [], mats: [],
+                totals: { labor:0, mat:0, subtotal:0, discount:0, base:0, iva:0, total:0, profit:0 },
+                sig: '', safe: false
             };
-            
-            // ✅ CORRECCIÓN CRÍTICA: Añadir al array local ANTES de Firebase
             this.orders.push(newOrder);
             this.saveToLocalStorage();
-            
-            // Guardar en Firebase
             await this.saveOrderToFirebase(newOrder);
-            
             this.updateSync('synced', '📋 Orden duplicada');
-            
-            // ✅ CORRECCIÓN: Ahora sí podemos abrir el detalle
             this.currentId = newId;
             this.openDetail(newId);
-            
         } catch (err) {
             console.error('Error duplicando:', err);
-            alert('Error al duplicar: ' + err.message);
+            alert('Error: ' + err.message);
         }
     }
 
@@ -917,23 +653,13 @@ class App {
     async deleteOrder() {
         const o = this.orders.find(x => x.id === this.currentId);
         if (!o) return;
-        if (o.status !== 'active') {
-            alert('⚠️ No se puede eliminar una orden finalizada.');
-            return;
-        }
-        if (o.runningSince) {
-            alert('⚠️ Para el temporizador antes de eliminar.');
-            return;
-        }
-        
-        const confirmText = `¿ELIMINAR esta orden?\n\n📋 ${o.invoice}\n🚗 ${o.veh.plate}\n👤 ${o.cli.name}\n\n⚠️ Esta acción NO se puede deshacer.`;
+        if (o.status !== 'active') { alert('⚠️ No se puede eliminar una orden finalizada.'); return; }
+        if (o.runningSince) { alert('⚠️ Para el temporizador antes.'); return; }
+        const confirmText = `¿ELIMINAR esta orden?\n\n📋 ${o.invoice}\n🚗 ${o.veh.plate}\n👤 ${o.cli.name}\n\n⚠️ NO se puede deshacer.`;
         if (!confirm(confirmText)) return;
-        
         try {
             this.updateSync('syncing', 'Eliminando...');
-            if (firebaseReady && db) {
-                await db.collection('orders').doc(o.id.toString()).delete();
-            }
+            if (firebaseReady && db) await db.collection('orders').doc(o.id.toString()).delete();
             this.orders = this.orders.filter(x => x.id !== o.id);
             this.saveToLocalStorage();
             this.updateSync('synced', '🗑️ Orden eliminada');
@@ -944,183 +670,59 @@ class App {
         }
     }
 
-    // ============================================
-    // FOTOS - CORREGIDO
-    // ============================================
-    takePhoto() { 
-        if (this.tempPhotos.length >= this.MAX_PHOTOS) {
-            alert(`⚠️ Máximo ${this.MAX_PHOTOS} fotos por orden`);
-            return;
-        }
-        document.getElementById('photo-input').click(); 
-    }
-
-    async handlePhoto(input) {
-        if (!input.files || !input.files[0]) return;
-        
-        if (this.tempPhotos.length >= this.MAX_PHOTOS) {
-            alert(`⚠️ Máximo ${this.MAX_PHOTOS} fotos`);
-            input.value = '';
-            return;
-        }
-        
-        try {
-            // ✅ CORRECCIÓN: Comprimir más para no saturar Firebase
-            const compressed = await this.compressImage(input.files[0], 600, 0.5);
-            this.tempPhotos.push(compressed);
-            this.renderTempPhotos();
-        } catch (e) { 
-            console.error('Error foto:', e);
-            alert('Error al procesar la imagen'); 
-        }
-        input.value = '';
-    }
-
-    compressImage(file, maxW, quality) {
-        return new Promise((resolve, reject) => {
-            // Validar tamaño (máx 10MB)
-            if (file.size > 10 * 1024 * 1024) {
-                reject(new Error('Imagen demasiado grande (máx 10MB)'));
-                return;
-            }
-            
-            const reader = new FileReader();
-            reader.onerror = () => reject(new Error('Error leyendo archivo'));
-            reader.onload = (e) => {
-                const img = new Image();
-                img.onerror = () => reject(new Error('Error cargando imagen'));
-                img.onload = () => {
-                    try {
-                        const canvas = document.createElement('canvas');
-                        let w = img.width, h = img.height;
-                        if (w > maxW) { 
-                            h = Math.round((h * maxW) / w); 
-                            w = maxW; 
-                        }
-                        canvas.width = w; 
-                        canvas.height = h;
-                        const ctx = canvas.getContext('2d');
-                        ctx.drawImage(img, 0, 0, w, h);
-                        resolve(canvas.toDataURL('image/jpeg', quality));
-                    } catch (err) {
-                        reject(err);
-                    }
-                };
-                img.src = e.target.result;
-            };
-            reader.readAsDataURL(file);
-        });
-    }
-
-    renderTempPhotos() {
-        const div = document.getElementById('photos-preview');
-        if (!div) return;
-        div.innerHTML = this.tempPhotos.map((p, i) =>
-            `<div class="photo-thumb">
-                <img src="${p}">
-                <button type="button" class="remove-photo" onclick="app.removeTempPhoto(${i})">×</button>
-            </div>`
-        ).join('');
-    }
-
-    removeTempPhoto(i) { 
-        this.tempPhotos.splice(i, 1); 
-        this.renderTempPhotos(); 
-    }
-
-    // ============================================
-    // VOZ
-    // ============================================
-    voice(targetId) {
-        const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-        if (!SR) { 
-            alert('Dictado no soportado. Usa Chrome.'); 
-            return; 
-        }
-        if (!this.recognition) {
-            this.recognition = new SR();
-            this.recognition.lang = 'es-ES';
-            this.recognition.continuous = false;
-            this.recognition.interimResults = false;
-        }
-        const target = document.getElementById(targetId);
-        if (!target) return;
-        
-        const btn = document.querySelector(`[onclick="app.voice('${targetId}')"]`);
-        
-        this.recognition.onstart = () => { if (btn) btn.classList.add('recording'); };
-        this.recognition.onresult = (e) => {
-            const text = e.results[0][0].transcript;
-            target.value += (target.value ? ' ' : '') + text;
-            if (btn) btn.classList.remove('recording');
-        };
-        this.recognition.onerror = (e) => { 
-            console.error('Error voz:', e);
-            if (btn) btn.classList.remove('recording'); 
-        };
-        this.recognition.onend = () => { 
-            if (btn) btn.classList.remove('recording'); 
-        };
-        
-        try { 
-            this.recognition.start(); 
-        } catch (e) {
-            console.error('Error iniciando voz:', e);
-        }
-    }
-
+    // ✅ FUNCIÓN FINALIZAR MEJORADA - Para temporizador automáticamente con notificación
     async finishOrder() {
         if (!confirm('¿Finalizar orden? Se habilitará la facturación.')) return;
         const o = this.orders.find(x => x.id === this.currentId);
         if (!o) return;
         
-        // ✅ CORRECCIÓN: Parar temporizador si está en curso
+        let stoppedTimer = false;
         if (o.runningSince) {
             const start = new Date(o.runningSince);
             const end = new Date();
-            const log = {
-                id: Date.now(),
-                start: start.toISOString(),
-                end: end.toISOString(),
-                durationMs: end - start,
-                manual: false,
-                note: ''
+            const log = { 
+                id: Date.now(), 
+                start: start.toISOString(), 
+                end: end.toISOString(), 
+                durationMs: end - start, 
+                manual: false, 
+                note: 'Parado automáticamente al finalizar' 
             };
             if (!o.timeLogs) o.timeLogs = [];
             o.timeLogs.push(log);
             delete o.runningSince;
+            stoppedTimer = true;
         }
         
         o.status = 'completed';
         await this.saveOrderToFirebase(o);
+        
+        if (stoppedTimer) {
+            this.updateSync('synced', '✅ Orden finalizada (temporizador parado)');
+        } else {
+            this.updateSync('synced', '✅ Orden finalizada');
+        }
+        
         this.openDetail(this.currentId);
     }
 
     checkAndPdf() {
         const o = this.orders.find(x => x.id === this.currentId);
         if (!o) return;
-        if (o.status !== 'completed') { 
-            alert('⚠️ Finaliza la orden primero'); 
-            return; 
-        }
+        if (o.status !== 'completed') { alert('⚠️ Finaliza la orden primero'); return; }
         this.pdf('factura');
     }
 
     calcCosts() {
         const o = this.orders.find(x => x.id === this.currentId);
         if (!o) return;
-        
         o.rate = parseFloat(document.getElementById('d-rate').value) || 0;
         o.discount = parseFloat(document.getElementById('d-discount').value) || 0;
-        
-        // Validaciones
         if (o.rate < 0) o.rate = 0;
         if (o.discount < 0) o.discount = 0;
         if (o.discount > 100) o.discount = 100;
-        
         const hours = o.totalHoursDecimal || 0;
         const labor = hours * o.rate;
-        
         let matTotal = 0, matCost = 0;
         document.querySelectorAll('.mat-row').forEach(r => {
             const q = parseFloat(r.querySelector('.mq').value) || 0;
@@ -1129,14 +731,12 @@ class App {
             matTotal += q * p;
             matCost += q * c;
         });
-        
         const subtotal = labor + matTotal;
         const discountAmount = subtotal * (o.discount / 100);
         const base = subtotal - discountAmount;
         const iva = base * 0.21;
         const total = base + iva;
-        const profit = total - matCost; // Margen bruto
-        
+        const profit = total - matCost;
         document.getElementById('t-labor').innerText = labor.toFixed(2)+'€';
         document.getElementById('t-mat').innerText = matTotal.toFixed(2)+'€';
         document.getElementById('t-subtotal').innerText = subtotal.toFixed(2)+'€';
@@ -1144,7 +744,6 @@ class App {
         document.getElementById('t-iva').innerText = iva.toFixed(2)+'€';
         document.getElementById('t-total').innerText = total.toFixed(2)+'€';
         document.getElementById('t-profit').innerText = profit.toFixed(2)+'€';
-        
         const discountRow = document.getElementById('discount-row');
         if (o.discount > 0) {
             discountRow.style.display = 'flex';
@@ -1152,13 +751,9 @@ class App {
         } else {
             discountRow.style.display = 'none';
         }
-        
         o.totals = {labor, mat:matTotal, cost:matCost, subtotal, discount:discountAmount, base, iva, total, profit};
     }
 
-    // ============================================
-    // MATERIALES
-    // ============================================
     renderCatalogBtns() {
         const c = document.getElementById('cat-btns');
         if (!c) return;
@@ -1186,9 +781,7 @@ class App {
         this.calcCosts();
     }
 
-    addMat() { 
-        this.addMatRow('', 1, 0, 0); 
-    }
+    addMat() { this.addMatRow('', 1, 0, 0); }
 
     addMatRow(n, q, p, c) {
         const d = document.createElement('div');
@@ -1206,27 +799,89 @@ class App {
     async saveDetail() {
         const o = this.orders.find(x => x.id === this.currentId);
         if (!o) return;
-        
         const notesField = document.getElementById('d-notes');
         if (notesField) o.notes = notesField.value;
-        
         o.mats = [];
         document.querySelectorAll('.mat-row').forEach(r => {
-            o.mats.push({
-                n: r.querySelector('.mn').value,
-                q: r.querySelector('.mq').value,
-                p: r.querySelector('.mp').value,
-                c: r.querySelector('.mc').value
-            });
+            o.mats.push({ n: r.querySelector('.mn').value, q: r.querySelector('.mq').value, p: r.querySelector('.mp').value, c: r.querySelector('.mc').value });
         });
-        
         await this.saveOrderToFirebase(o);
         this.updateSync('synced', '✅ Cambios guardados');
     }
 
-    // ============================================
-    // HISTORIAL
-    // ============================================
+    takePhoto() { 
+        if (this.tempPhotos.length >= this.MAX_PHOTOS) { alert(`⚠️ Máximo ${this.MAX_PHOTOS} fotos`); return; }
+        document.getElementById('photo-input').click(); 
+    }
+
+    async handlePhoto(input) {
+        if (!input.files || !input.files[0]) return;
+        if (this.tempPhotos.length >= this.MAX_PHOTOS) { alert(`⚠️ Máximo ${this.MAX_PHOTOS} fotos`); input.value = ''; return; }
+        try {
+            const compressed = await this.compressImage(input.files[0], 600, 0.5);
+            this.tempPhotos.push(compressed);
+            this.renderTempPhotos();
+        } catch (e) { console.error('Error foto:', e); alert('Error al procesar imagen'); }
+        input.value = '';
+    }
+
+    compressImage(file, maxW, quality) {
+        return new Promise((resolve, reject) => {
+            if (file.size > 10 * 1024 * 1024) { reject(new Error('Imagen muy grande')); return; }
+            const reader = new FileReader();
+            reader.onerror = () => reject(new Error('Error leyendo'));
+            reader.onload = (e) => {
+                const img = new Image();
+                img.onerror = () => reject(new Error('Error cargando'));
+                img.onload = () => {
+                    try {
+                        const canvas = document.createElement('canvas');
+                        let w = img.width, h = img.height;
+                        if (w > maxW) { h = Math.round((h * maxW) / w); w = maxW; }
+                        canvas.width = w; canvas.height = h;
+                        canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+                        resolve(canvas.toDataURL('image/jpeg', quality));
+                    } catch (err) { reject(err); }
+                };
+                img.src = e.target.result;
+            };
+            reader.readAsDataURL(file);
+        });
+    }
+
+    renderTempPhotos() {
+        const div = document.getElementById('photos-preview');
+        if (!div) return;
+        div.innerHTML = this.tempPhotos.map((p, i) =>
+            `<div class="photo-thumb"><img src="${p}"><button type="button" class="remove-photo" onclick="app.removeTempPhoto(${i})">×</button></div>`
+        ).join('');
+    }
+
+    removeTempPhoto(i) { this.tempPhotos.splice(i, 1); this.renderTempPhotos(); }
+
+    voice(targetId) {
+        const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!SR) { alert('Dictado no soportado. Usa Chrome.'); return; }
+        if (!this.recognition) {
+            this.recognition = new SR();
+            this.recognition.lang = 'es-ES';
+            this.recognition.continuous = false;
+            this.recognition.interimResults = false;
+        }
+        const target = document.getElementById(targetId);
+        if (!target) return;
+        const btn = document.querySelector(`[onclick="app.voice('${targetId}')"]`);
+        this.recognition.onstart = () => { if (btn) btn.classList.add('recording'); };
+        this.recognition.onresult = (e) => {
+            const text = e.results[0][0].transcript;
+            target.value += (target.value ? ' ' : '') + text;
+            if (btn) btn.classList.remove('recording');
+        };
+        this.recognition.onerror = () => { if (btn) btn.classList.remove('recording'); };
+        this.recognition.onend = () => { if (btn) btn.classList.remove('recording'); };
+        try { this.recognition.start(); } catch (e) { console.error('Error voz:', e); }
+    }
+
     checkHistory(plate) {
         plate = plate.toUpperCase().trim();
         if (!plate) return;
@@ -1247,13 +902,10 @@ class App {
         const o = this.orders.find(x => x.id === this.currentId);
         if (!o) return;
         const hist = this.orders.filter(x => x.veh && x.veh.plate === o.veh.plate).sort((a,b) => b.id - a.id);
-        
         const content = document.getElementById('hist-content');
         content.innerHTML = hist.map(h => {
             const photosHtml = (h.photos && h.photos.length > 0) ? 
-                `<div class="hist-item-photos">${h.photos.slice(0,4).map(p => 
-                    `<img src="${p}" onclick="app.showPhoto('${p.replace(/'/g, "\\'")}')">`
-                ).join('')}</div>` : '';
+                `<div class="hist-item-photos">${h.photos.slice(0,4).map(p => `<img src="${p}" onclick="app.showPhoto('${p.replace(/'/g, "\\'")}')">`).join('')}</div>` : '';
             return `
                 <div class="hist-item">
                     <div class="hist-item-header">
@@ -1266,44 +918,31 @@ class App {
                 </div>
             `;
         }).join('') || '<p style="color:var(--text-muted); text-align:center">Sin historial</p>';
-        
         document.getElementById('modal-hist').classList.add('show');
     }
 
-    // ============================================
-    // PDF MEJORADO
-    // ============================================
     pdf(type) {
         const o = this.orders.find(x => x.id === this.currentId);
         if (!o) return;
-        
         try {
             const doc = new jsPDF();
             const s = this.settings;
             const color = [37, 99, 235];
-            
-            // Cabecera
             doc.setFillColor(...color);
             doc.rect(0, 0, 210, 40, 'F');
             doc.setTextColor(255, 255, 255);
-            if (s.logo) { 
-                try { doc.addImage(s.logo, 'JPEG', 10, 5, 30, 30); } catch(e){} 
-            }
+            if (s.logo) { try { doc.addImage(s.logo, 'JPEG', 10, 5, 30, 30); } catch(e){} }
             doc.setFontSize(20);
             doc.text(s.name || 'TALLER', 50, 20);
             doc.setFontSize(10);
             doc.text(`${s.addr || ''} | NIF: ${s.nif || ''}`, 50, 28);
             doc.text(`${s.phone || ''} | ${s.email || ''}`, 50, 34);
-            
-            // Título
             doc.setTextColor(50, 50, 50);
             doc.setFontSize(16);
             doc.text(type === 'factura' ? `FACTURA ${o.invoice}` : 'RESGUARDO DE ENTRADA', 105, 60, {align:'center'});
             doc.setFontSize(10);
             doc.setTextColor(100, 100, 100);
             doc.text(`Fecha: ${new Date().toLocaleDateString('es-ES')}`, 105, 66, {align:'center'});
-            
-            // Caja cliente/vehículo
             doc.setDrawColor(220, 220, 220);
             doc.setFillColor(248, 250, 252);
             doc.roundedRect(10, 75, 190, 45, 3, 3, 'FD');
@@ -1317,10 +956,7 @@ class App {
             doc.text(`${o.cli.addr || ''}, ${o.cli.cp || ''} ${o.cli.city || ''}`, 15, 98);
             doc.text(`${o.veh.plate} | ${o.veh.brand}`, 110, 92);
             doc.text(`Km: ${o.veh.km || 0}`, 110, 98);
-            
             let y = 130;
-            
-            // Trabajo
             if (o.work && o.work.trim() !== '') {
                 doc.setFillColor(219, 234, 254);
                 const workLines = doc.splitTextToSize(o.work, 175);
@@ -1336,8 +972,6 @@ class App {
                 doc.text(workLines.slice(0, 8), 15, y + 14);
                 y += workHeight + 5;
             }
-            
-            // Observaciones
             if (o.notes && o.notes.trim() !== '') {
                 doc.setFillColor(254, 243, 199);
                 const notesLines = doc.splitTextToSize(o.notes, 175);
@@ -1353,9 +987,7 @@ class App {
                 doc.text(notesLines.slice(0, 5), 15, y + 14);
                 y += notesHeight + 5;
             }
-            
             if (type === 'factura') {
-                // Desglose de tiempos
                 if (o.timeLogs && o.timeLogs.length > 0) {
                     doc.setFillColor(240, 253, 244);
                     doc.roundedRect(10, y, 190, 10, 3, 3, 'F');
@@ -1367,7 +999,6 @@ class App {
                     doc.setFont(undefined, 'normal');
                     doc.setFontSize(9);
                     doc.setTextColor(50, 50, 50);
-                    
                     let totalHours = 0;
                     o.timeLogs.forEach(log => {
                         if (y > 260) { doc.addPage(); y = 20; }
@@ -1384,13 +1015,10 @@ class App {
                         doc.text(`• ${dateStr}: ${startStr} - ${endStr} (${h}h ${m}min)${manualTag}`, 15, y);
                         y += 6;
                     });
-                    
                     doc.setFont(undefined, 'bold');
                     doc.text(`TOTAL: ${Math.floor(totalHours)}h ${Math.round((totalHours%1)*60)}min × ${o.rate}€/h = ${o.totals.labor.toFixed(2)}€`, 15, y);
                     y += 10;
                 }
-                
-                // Tabla conceptos
                 doc.setFillColor(...color);
                 doc.rect(10, y, 190, 10, 'F');
                 doc.setTextColor(255, 255, 255);
@@ -1401,7 +1029,6 @@ class App {
                 doc.setFont(undefined, 'normal');
                 y += 15;
                 doc.setTextColor(50, 50, 50);
-                
                 if (o.totals.labor > 0) {
                     doc.text('Mano de Obra', 15, y);
                     doc.text(o.totals.labor.toFixed(2)+' €', 185, y, {align:'right'});
@@ -1413,14 +1040,12 @@ class App {
                     doc.text((m.q*m.p).toFixed(2)+' €', 185, y, {align:'right'});
                     y += 10;
                 });
-                
                 y += 5;
                 doc.line(130, y, 200, y);
                 y += 8;
                 doc.text('Subtotal:', 130, y);
                 doc.text((o.totals.subtotal||0).toFixed(2)+' €', 185, y, {align:'right'});
                 y += 7;
-                
                 if (o.totals.discount > 0) {
                     doc.setTextColor(234, 88, 12);
                     doc.text(`Descuento (${o.discount}%):`, 130, y);
@@ -1428,7 +1053,6 @@ class App {
                     y += 7;
                     doc.setTextColor(50, 50, 50);
                 }
-                
                 doc.text('Base:', 130, y);
                 doc.text(o.totals.base.toFixed(2)+' €', 185, y, {align:'right'});
                 y += 7;
@@ -1442,11 +1066,7 @@ class App {
                 doc.setFont(undefined, 'bold');
                 doc.text('TOTAL: ' + o.totals.total.toFixed(2)+' €', 165, y+3, {align:'right'});
             }
-            
-            if (o.sig) {
-                try { doc.addImage(o.sig, 'PNG', 120, 240, 60, 30); } catch(e){}
-            }
-            
+            if (o.sig) { try { doc.addImage(o.sig, 'PNG', 120, 240, 60, 30); } catch(e){} }
             doc.save(`${type}_${o.veh.plate}_${o.invoice}.pdf`);
         } catch (err) {
             console.error('Error PDF:', err);
@@ -1454,34 +1074,15 @@ class App {
         }
     }
 
-    // ============================================
-    // WHATSAPP - CORREGIDO
-    // ============================================
     showWhatsAppTemplates() {
         const o = this.orders.find(x => x.id === this.currentId);
         if (!o) return;
-        
         const list = document.getElementById('wa-templates-list');
-        const vars = {
-            nombre: o.cli.name || '',
-            matricula: o.veh.plate || '',
-            total: (o.totals?.total || 0).toFixed(2),
-            trabajo: o.work || ''
-        };
-        
-        list.innerHTML = (this.settings.templates || []).map((tpl, idx) => {
+        const vars = { nombre: o.cli.name || '', matricula: o.veh.plate || '', total: (o.totals?.total || 0).toFixed(2), trabajo: o.work || '' };
+        list.innerHTML = (this.settings.templates || []).map((tpl) => {
             let text = tpl.text;
-            Object.keys(vars).forEach(key => {
-                text = text.replace(new RegExp(`\\{${key}\\}`, 'g'), vars[key]);
-            });
-            
-            // ✅ CORRECCIÓN: Escapar caracteres especiales
-            const escapedText = text
-                .replace(/\\/g, '\\\\')
-                .replace(/'/g, "\\'")
-                .replace(/"/g, '\\"')
-                .replace(/\n/g, '\\n');
-            
+            Object.keys(vars).forEach(key => { text = text.replace(new RegExp(`\\{${key}\\}`, 'g'), vars[key]); });
+            const escapedText = text.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '\\"').replace(/\n/g, '\\n');
             return `
                 <div class="template-item">
                     <strong>${tpl.name}</strong>
@@ -1489,8 +1090,7 @@ class App {
                     <button class="btn-outline" style="width:100%" onclick="app.sendWhatsAppWithText('${escapedText}')">📤 Usar plantilla</button>
                 </div>
             `;
-        }).join('') || '<p style="color:var(--text-muted)">No hay plantillas. Crea una en Ajustes.</p>';
-        
+        }).join('') || '<p style="color:var(--text-muted)">No hay plantillas</p>';
         document.getElementById('wa-custom').value = '';
         document.getElementById('modal-wa').classList.add('show');
     }
@@ -1500,48 +1100,34 @@ class App {
         if (!o) return;
         let p = (o.cli.phone || '').replace(/\D/g, '');
         if (p.length === 9) p = '34' + p;
-        if (!p) { 
-            alert('⚠️ Falta teléfono del cliente'); 
-            return; 
-        }
+        if (!p) { alert('⚠️ Falta teléfono'); return; }
         window.open(`https://wa.me/${p}?text=${encodeURIComponent(text)}`, '_blank');
         document.getElementById('modal-wa').classList.remove('show');
     }
 
     sendWhatsApp() {
         const custom = document.getElementById('wa-custom').value.trim();
-        if (!custom) { 
-            alert('Escribe un mensaje o usa una plantilla'); 
-            return; 
-        }
+        if (!custom) { alert('Escribe un mensaje o usa una plantilla'); return; }
         this.sendWhatsAppWithText(custom);
     }
 
-    // ============================================
-    // RESUMEN MENSUAL
-    // ============================================
     renderSum() {
         const m = document.getElementById('sum-month').value;
         if (!m) return;
         const list = this.orders.filter(o => o.createdAt && o.createdAt.startsWith(m) && o.status === 'completed');
-        
         let t=0, b=0, i=0, profit=0, paid=0, pending=0;
         list.forEach(o => {
-            t += o.totals?.total || 0;
-            b += o.totals?.base || 0;
-            i += o.totals?.iva || 0;
+            t += o.totals?.total || 0; b += o.totals?.base || 0; i += o.totals?.iva || 0;
             profit += o.totals?.profit || 0;
             if (o.paid) paid += o.totals?.total || 0;
             else pending += o.totals?.total || 0;
         });
-        
         document.getElementById('s-tot').innerText = t.toFixed(0)+'€';
         document.getElementById('s-base').innerText = b.toFixed(0)+'€';
         document.getElementById('s-iva').innerText = i.toFixed(0)+'€';
         document.getElementById('s-profit').innerText = profit.toFixed(0)+'€';
         document.getElementById('s-paid').innerText = paid.toFixed(0)+'€';
         document.getElementById('s-pending').innerText = pending.toFixed(0)+'€';
-        
         document.getElementById('sum-list').innerHTML = list.length > 0 ? list.map(o => {
             const icon = o.paid ? '✅' : '💳';
             return `<div class="simple-item ${o.paid?'':'unpaid'}" onclick="app.togglePaid(${o.id})">
@@ -1562,14 +1148,12 @@ class App {
     csv() {
         const m = document.getElementById('sum-month').value;
         const list = this.orders.filter(o => o.createdAt && o.createdAt.startsWith(m));
-        
         let csv = 'Fecha,Factura,Cliente,NIF,Trabajo,Horas,Base,Descuento,IVA,Total,Margen,Pagado\n';
         list.forEach(o => {
             const hours = (o.timeLogs || []).reduce((sum, l) => sum + (l.durationMs || 0), 0) / 3600000;
             const work = (o.work || '').replace(/"/g, '""').replace(/\n/g, ' ');
             csv += `${o.createdAt.split('T')[0]},${o.invoice},"${o.cli.name}","${o.cli.nif}","${work}",${hours.toFixed(2)},${(o.totals?.base||0).toFixed(2)},${(o.totals?.discount||0).toFixed(2)},${(o.totals?.iva||0).toFixed(2)},${(o.totals?.total||0).toFixed(2)},${(o.totals?.profit||0).toFixed(2)},${o.paid?'Sí':'No'}\n`;
         });
-        
         const blob = new Blob(['\uFEFF' + csv], {type:'text/csv;charset=utf-8'});
         const a = document.createElement('a');
         a.href = URL.createObjectURL(blob);
@@ -1581,17 +1165,11 @@ class App {
         const m = document.getElementById('sum-month').value;
         if (!m) return;
         const list = this.orders.filter(o => o.createdAt && o.createdAt.startsWith(m) && o.status === 'completed');
-        if (list.length === 0) { 
-            alert('No hay facturas este mes'); 
-            return; 
-        }
-        
+        if (list.length === 0) { alert('No hay facturas este mes'); return; }
         this.updateSync('syncing', `Generando ${list.length} PDFs...`);
-        
         try {
             const zip = new JSZip();
             const originalId = this.currentId;
-            
             for (const order of list) {
                 this.currentId = order.id;
                 const doc = new jsPDF();
@@ -1600,15 +1178,12 @@ class App {
                 const fileName = `${order.invoice}_${order.veh.plate.replace(/\s/g,'')}.pdf`;
                 zip.file(fileName, pdfBlob);
             }
-            
             this.currentId = originalId;
-            
             const zipBlob = await zip.generateAsync({type:'blob'});
             const a = document.createElement('a');
             a.href = URL.createObjectURL(zipBlob);
             a.download = `facturas_${m}.zip`;
             a.click();
-            
             this.updateSync('synced', `✅ ${list.length} facturas exportadas`);
         } catch (e) {
             console.error('Error ZIP:', e);
@@ -1617,29 +1192,23 @@ class App {
         }
     }
 
-    // ✅ NUEVO: PDF completo reutilizable
     generateFullPdf(doc, o) {
         const s = this.settings;
         const color = [37, 99, 235];
-        
         doc.setFillColor(...color);
         doc.rect(0, 0, 210, 40, 'F');
         doc.setTextColor(255, 255, 255);
-        if (s.logo) { 
-            try { doc.addImage(s.logo, 'JPEG', 10, 5, 30, 30); } catch(e){} 
-        }
+        if (s.logo) { try { doc.addImage(s.logo, 'JPEG', 10, 5, 30, 30); } catch(e){} }
         doc.setFontSize(20);
         doc.text(s.name || 'TALLER', 50, 20);
         doc.setFontSize(10);
         doc.text(`${s.addr || ''} | NIF: ${s.nif || ''}`, 50, 28);
-        
         doc.setTextColor(50, 50, 50);
         doc.setFontSize(16);
         doc.text(`FACTURA ${o.invoice}`, 105, 60, {align:'center'});
         doc.setFontSize(10);
         doc.setTextColor(100, 100, 100);
         doc.text(`Fecha: ${new Date(o.createdAt).toLocaleDateString('es-ES')}`, 105, 66, {align:'center'});
-        
         doc.setFillColor(248, 250, 252);
         doc.roundedRect(10, 75, 190, 35, 3, 3, 'F');
         doc.setTextColor(50, 50, 50);
@@ -1647,7 +1216,6 @@ class App {
         doc.text(`${o.cli.name} (${o.cli.nif})`, 15, 85);
         doc.text(`${o.cli.addr || ''}, ${o.cli.cp || ''} ${o.cli.city || ''}`, 15, 92);
         doc.text(`${o.veh.plate} | ${o.veh.brand}`, 15, 99);
-        
         let y = 120;
         doc.setFillColor(...color);
         doc.rect(10, y, 190, 10, 'F');
@@ -1656,7 +1224,6 @@ class App {
         doc.text('TOTAL', 185, y+7, {align:'right'});
         y += 15;
         doc.setTextColor(50, 50, 50);
-        
         if (o.totals?.labor > 0) {
             doc.text('Mano de Obra', 15, y);
             doc.text(o.totals.labor.toFixed(2)+' €', 185, y, {align:'right'});
@@ -1668,7 +1235,6 @@ class App {
             doc.text((m.q*m.p).toFixed(2)+' €', 185, y, {align:'right'});
             y += 10;
         });
-        
         y += 10;
         doc.text('Base:', 130, y);
         doc.text((o.totals?.base||0).toFixed(2)+' €', 185, y, {align:'right'});
@@ -1682,94 +1248,53 @@ class App {
         doc.text('TOTAL: ' + (o.totals?.total||0).toFixed(2)+' €', 165, y+3, {align:'right'});
     }
 
-    // ============================================
-    // RESUMEN ANUAL MEJORADO
-    // ============================================
     renderAnnual() {
         const year = parseInt(document.getElementById('annual-year').value) || new Date().getFullYear();
         const list = this.orders.filter(o => o.createdAt && o.createdAt.startsWith(year) && o.status === 'completed');
-        
         let total=0, profit=0, totalHours=0;
         const clientsMap = {};
         const materialsMap = {};
         const monthlyMap = {};
         const monthNames = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
-        
-        // Inicializar meses
-        for (let i = 0; i < 12; i++) {
-            monthlyMap[i] = { amount: 0, count: 0 };
-        }
-        
+        for (let i = 0; i < 12; i++) monthlyMap[i] = { amount: 0, count: 0 };
         list.forEach(o => {
             total += o.totals?.total || 0;
             profit += o.totals?.profit || 0;
-            
             const clientName = o.cli.name;
             clientsMap[clientName] = (clientsMap[clientName] || 0) + (o.totals?.total || 0);
-            
-            (o.mats || []).forEach(m => {
-                if (m.n) materialsMap[m.n] = (materialsMap[m.n] || 0) + (parseFloat(m.q) || 0);
-            });
-            
+            (o.mats || []).forEach(m => { if (m.n) materialsMap[m.n] = (materialsMap[m.n] || 0) + (parseFloat(m.q) || 0); });
             const date = new Date(o.createdAt);
             const month = date.getMonth();
             monthlyMap[month].amount += o.totals?.total || 0;
             monthlyMap[month].count += 1;
-            
             totalHours += (o.timeLogs || []).reduce((sum, l) => sum + (l.durationMs || 0), 0) / 3600000;
         });
-        
         const avg = list.length > 0 ? total / list.length : 0;
-        
-        // Mejor mes
         let bestMonth = '-';
         let bestAmount = 0;
         Object.keys(monthlyMap).forEach(m => {
-            if (monthlyMap[m].amount > bestAmount) {
-                bestAmount = monthlyMap[m].amount;
-                bestMonth = monthNames[m];
-            }
+            if (monthlyMap[m].amount > bestAmount) { bestAmount = monthlyMap[m].amount; bestMonth = monthNames[m]; }
         });
-        
         document.getElementById('a-tot').innerText = total.toFixed(0)+'€';
         document.getElementById('a-profit').innerText = profit.toFixed(0)+'€';
         document.getElementById('a-count').innerText = list.length;
         document.getElementById('a-avg').innerText = avg.toFixed(0)+'€';
         document.getElementById('a-best-month').innerText = bestMonth;
         document.getElementById('a-hours').innerText = totalHours.toFixed(1)+'h';
-        
-        // Top clientes
         const topClients = Object.entries(clientsMap).sort((a,b) => b[1]-a[1]).slice(0,5);
         document.getElementById('a-top-clients').innerHTML = topClients.length > 0 ?
-            topClients.map(([name, amount], i) => 
-                `<div class="top-item"><span><span class="rank">#${i+1}</span>${name}</span><strong>${amount.toFixed(0)}€</strong></div>`
-            ).join('') : '<p style="color:var(--text-muted)">Sin datos</p>';
-        
-        // Top materiales
+            topClients.map(([name, amount], i) => `<div class="top-item"><span><span class="rank">#${i+1}</span>${name}</span><strong>${amount.toFixed(0)}€</strong></div>`).join('') : '<p style="color:var(--text-muted)">Sin datos</p>';
         const topMats = Object.entries(materialsMap).sort((a,b) => b[1]-a[1]).slice(0,5);
         document.getElementById('a-top-materials').innerHTML = topMats.length > 0 ?
-            topMats.map(([name, qty], i) => 
-                `<div class="top-item"><span><span class="rank">#${i+1}</span>${name}</span><strong>${qty.toFixed(0)} uds</strong></div>`
-            ).join('') : '<p style="color:var(--text-muted)">Sin datos</p>';
-        
-        // Gráfico mensual
+            topMats.map(([name, qty], i) => `<div class="top-item"><span><span class="rank">#${i+1}</span>${name}</span><strong>${qty.toFixed(0)} uds</strong></div>`).join('') : '<p style="color:var(--text-muted)">Sin datos</p>';
         const chart = document.getElementById('a-monthly-chart');
         chart.innerHTML = monthNames.map((name, i) => {
             const data = monthlyMap[i];
             const isBest = data.amount === bestAmount && data.amount > 0;
-            return `
-                <div class="month-box ${isBest ? 'best' : ''}">
-                    <div class="month-name">${name}</div>
-                    <div class="month-amount">${data.amount.toFixed(0)}€</div>
-                    <div class="month-count">${data.count} ord.</div>
-                </div>
-            `;
+            return `<div class="month-box ${isBest ? 'best' : ''}"><div class="month-name">${name}</div><div class="month-amount">${data.amount.toFixed(0)}€</div><div class="month-count">${data.count} ord.</div></div>`;
         }).join('');
     }
 
-    // ============================================
-    // AJUSTES
-    // ============================================
     loadSettingsUI() {
         const s = this.settings;
         ['name','nif','addr','phone','email'].forEach(k => {
@@ -1778,10 +1303,7 @@ class App {
         });
         if (s.logo) {
             const prev = document.getElementById('logo-prev');
-            if (prev) { 
-                prev.src = s.logo; 
-                prev.style.display = 'inline-block'; 
-            }
+            if (prev) { prev.src = s.logo; prev.style.display = 'inline-block'; }
         }
         this.renderSetCat();
         this.renderTemplates();
@@ -1790,18 +1312,12 @@ class App {
     upLogo(input) {
         if (input.files && input.files[0]) {
             const file = input.files[0];
-            if (file.size > 2 * 1024 * 1024) {
-                alert('⚠️ Logo muy grande. Máximo 2MB.');
-                return;
-            }
+            if (file.size > 2 * 1024 * 1024) { alert('⚠️ Logo muy grande. Máximo 2MB.'); return; }
             const r = new FileReader();
             r.onload = e => {
                 this.settings.logo = e.target.result;
                 const prev = document.getElementById('logo-prev');
-                if (prev) { 
-                    prev.src = e.target.result; 
-                    prev.style.display = 'inline-block'; 
-                }
+                if (prev) { prev.src = e.target.result; prev.style.display = 'inline-block'; }
             };
             r.readAsDataURL(file);
         }
@@ -1834,16 +1350,8 @@ class App {
         const n = document.getElementById('new-cat-n').value.trim();
         const p = parseFloat(document.getElementById('new-cat-p').value);
         const c = parseFloat(document.getElementById('new-cat-c').value) || 0;
-        
-        if (!n) {
-            alert('⚠️ Indica un nombre');
-            return;
-        }
-        if (isNaN(p) || p < 0) {
-            alert('⚠️ Precio no válido');
-            return;
-        }
-        
+        if (!n) { alert('⚠️ Indica un nombre'); return; }
+        if (isNaN(p) || p < 0) { alert('⚠️ Precio no válido'); return; }
         if (!this.settings.catalog) this.settings.catalog = [];
         this.settings.catalog.push({n, p, c});
         await this.saveSettingsToFirebase();
@@ -1856,7 +1364,7 @@ class App {
     }
 
     async delCat(i) {
-        if (!confirm('¿Eliminar este concepto del catálogo?')) return;
+        if (!confirm('¿Eliminar este concepto?')) return;
         this.settings.catalog.splice(i, 1);
         await this.saveSettingsToFirebase();
         this.renderSetCat();
@@ -1881,12 +1389,7 @@ class App {
     async addTemplate() {
         const name = document.getElementById('new-tpl-name').value.trim();
         const text = document.getElementById('new-tpl-text').value.trim();
-        
-        if (!name || !text) {
-            alert('⚠️ Indica nombre y mensaje');
-            return;
-        }
-        
+        if (!name || !text) { alert('⚠️ Indica nombre y mensaje'); return; }
         if (!this.settings.templates) this.settings.templates = [];
         this.settings.templates.push({name, text});
         await this.saveSettingsToFirebase();
@@ -1904,12 +1407,7 @@ class App {
     }
 
     async backup() {
-        const data = JSON.stringify({
-            orders: this.orders,
-            settings: this.settings,
-            date: new Date().toISOString(),
-            version: '2.0'
-        });
+        const data = JSON.stringify({ orders: this.orders, settings: this.settings, date: new Date().toISOString(), version: '2.0' });
         const blob = new Blob([data], {type:'application/json'});
         const a = document.createElement('a');
         a.href = URL.createObjectURL(blob);
@@ -1920,55 +1418,38 @@ class App {
 
     async restore(input) {
         if (!input.files[0]) return;
-        if (!confirm('¿Restaurar copia? Se sobrescribirán TODOS los datos actuales.')) return;
-        
+        if (!confirm('¿Restaurar copia? Se sobrescribirán TODOS los datos.')) return;
         const r = new FileReader();
         r.onload = async (e) => {
             try {
                 const d = JSON.parse(e.target.result);
-                
-                if (!d.orders || !Array.isArray(d.orders)) {
-                    throw new Error('Formato de archivo inválido');
-                }
-                
+                if (!d.orders || !Array.isArray(d.orders)) throw new Error('Formato inválido');
                 if (firebaseReady && db) {
                     this.updateSync('syncing', 'Restaurando...');
-                    
                     const snap = await db.collection('orders').get();
                     const batch = db.batch();
                     snap.docs.forEach(doc => batch.delete(doc.ref));
                     await batch.commit();
-                    
                     for (const order of d.orders) {
                         const data = { ...order };
                         const id = data.id;
                         delete data.id;
                         await db.collection('orders').doc(id.toString()).set(data);
                     }
-                    
-                    if (d.settings) {
-                        await db.collection('settings').doc('main').set(d.settings);
-                    }
+                    if (d.settings) await db.collection('settings').doc('main').set(d.settings);
                 } else {
                     this.orders = d.orders || [];
                     this.settings = d.settings || this.settings;
                     this.saveToLocalStorage();
                 }
-                
-                alert('✅ Copia restaurada correctamente');
+                alert('✅ Copia restaurada');
                 location.reload();
-            } catch (err) { 
-                console.error('Error restaurando:', err);
-                alert('Error al restaurar: ' + err.message); 
-            }
+            } catch (err) { console.error('Error restaurando:', err); alert('Error: ' + err.message); }
         };
         r.readAsText(input.files[0]);
     }
 }
 
-// ============================================
-// INICIAR APP
-// ============================================
 const app = new App();
 app.init().then(() => console.log('✅ App lista')).catch(e => console.error('❌', e));
 

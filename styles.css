@@ -233,7 +233,6 @@ canvas { width:100%; height:150px; touch-action:none; background:white; display:
 .template-item .tpl-text { color:var(--text-secondary); font-size:12px; margin:4px 0; word-wrap:break-word; }
 .template-item .tpl-actions { margin-top:8px; display:flex; gap:8px; }
 
-/* Historial modal - colores adaptables */
 .hist-item { border-bottom:1px solid var(--hist-border); padding:10px 0; color:var(--text); }
 .hist-item:last-child { border-bottom:none; }
 .hist-item-header { display:flex; justify-content:space-between; align-items:center; }
@@ -243,7 +242,6 @@ canvas { width:100%; height:150px; touch-action:none; background:white; display:
 .hist-item-photos { display:flex; gap:4px; margin-top:6px; flex-wrap:wrap; }
 .hist-item-photos img { width:50px; height:50px; object-fit:cover; border-radius:4px; cursor:pointer; border:1px solid var(--border); }
 
-/* Calendario mensual mejorado */
 .monthly-chart { display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; }
 .month-box { background:var(--surface-alt); padding:10px; border-radius:8px; text-align:center; border:1px solid var(--border); }
 .month-box.best { background:var(--success-light); border-color:var(--success); }

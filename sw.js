@@ -1,6 +1,5 @@
-const CACHE_NAME = 'taller-pro-v8';
+const CACHE_NAME = 'taller-pro-v9-final';
 
-// Rutas relativas para GitHub Pages
 const ASSETS = [
     './',
     './index.html',
@@ -11,7 +10,6 @@ const ASSETS = [
     './icon-512.png'
 ];
 
-// Instalar
 self.addEventListener('install', (event) => {
     event.waitUntil(
         caches.open(CACHE_NAME)
@@ -26,7 +24,6 @@ self.addEventListener('install', (event) => {
     self.skipWaiting();
 });
 
-// Activar - limpiar caches antiguas
 self.addEventListener('activate', (event) => {
     event.waitUntil(
         caches.keys().then((cacheNames) => {
@@ -43,11 +40,9 @@ self.addEventListener('activate', (event) => {
     self.clients.claim();
 });
 
-// Fetch - estrategia inteligente
 self.addEventListener('fetch', (event) => {
     const url = event.request.url;
     
-    // NO cachear llamadas a Firebase ni servicios externos
     if (url.includes('firestore.googleapis.com') || 
         url.includes('firebase') || 
         url.includes('googleapis.com') ||
@@ -57,11 +52,9 @@ self.addEventListener('fetch', (event) => {
         return;
     }
     
-    // Para el resto: Network First, luego Cache
     event.respondWith(
         fetch(event.request)
             .then((response) => {
-                // Si la respuesta es válida, guardar en cache
                 if (response && response.status === 200) {
                     const responseToCache = response.clone();
                     caches.open(CACHE_NAME).then((cache) => {
@@ -71,13 +64,11 @@ self.addEventListener('fetch', (event) => {
                 return response;
             })
             .catch((err) => {
-                // Si falla la red, intentar desde cache
                 console.log('Network failed, trying cache for:', event.request.url);
                 return caches.match(event.request).then((cachedResponse) => {
                     if (cachedResponse) {
                         return cachedResponse;
                     }
-                    // Si no hay cache, devolver index.html como fallback
                     if (event.request.mode === 'navigate') {
                         return caches.match('./index.html');
                     }
