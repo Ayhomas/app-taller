@@ -94,6 +94,19 @@
                     </div>
                 </div>
 
+                <!-- NUEVA SECCIÓN: OBSERVACIONES -->
+                <div class="card">
+                    <h3>📝 Observaciones</h3>
+                    <p class="hint-text">Notas internas: estado del vehículo, objetos personales, instrucciones especiales, etc.</p>
+                    <div class="form-group">
+                        <div class="label-with-voice">
+                            <label>Observaciones (opcional)</label>
+                            <button type="button" class="btn-voice" onclick="app.voice('f-notes')">🎙️</button>
+                        </div>
+                        <textarea id="f-notes" rows="3" placeholder="Ej: Rayón en puerta trasera, alfombrillas nuevas, cliente indica ruido en frenos..."></textarea>
+                    </div>
+                </div>
+
                 <div class="card">
                     <h3>📸 Fotos (Opcional)</h3>
                     <div id="photos-preview" class="photos-grid"></div>
@@ -131,6 +144,19 @@
                 <div class="action-bar">
                     <button id="btn-finish" class="btn-warning" onclick="app.finishOrder()">✅ Finalizar Orden</button>
                     <button class="btn-outline" onclick="app.showHistModal()">📜 Historial</button>
+                </div>
+            </div>
+
+            <!-- NUEVA SECCIÓN: OBSERVACIONES EN DETALLE -->
+            <div class="card">
+                <h3>📝 Observaciones</h3>
+                <p class="hint-text">Añade notas sobre el estado, incidencias o información importante.</p>
+                <div class="form-group">
+                    <div class="label-with-voice">
+                        <label>Notas del taller</label>
+                        <button type="button" class="btn-voice" onclick="app.voice('d-notes')">🎙️</button>
+                    </div>
+                    <textarea id="d-notes" rows="3" placeholder="Añade observaciones..."></textarea>
                 </div>
             </div>
 

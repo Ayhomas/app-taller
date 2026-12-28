@@ -50,28 +50,23 @@ class App {
 
     async init() {
         try {
-            // Cargar datos locales primero (rápido)
             this.loadFromLocalStorage();
             
-            // Luego cargar Firebase
             if (firebaseReady && db) {
                 await this.loadFromFirebase();
                 this.setupRealtimeListeners();
             }
             
-            // Setup firma
             this.canvasNew = document.getElementById('sig-canvas-new');
             if (this.canvasNew) {
                 this.ctxNew = this.canvasNew.getContext('2d');
                 this.setupSignature();
             }
             
-            // UI
             this.loadSettingsUI();
             this.renderCatalogBtns();
             this.renderList();
             
-            // Mes actual
             const now = new Date();
             const monthInput = document.getElementById('sum-month');
             if (monthInput) {
@@ -351,6 +346,7 @@ class App {
                     phone: document.getElementById('f-phone').value
                 },
                 work: document.getElementById('f-work').value,
+                notes: document.getElementById('f-notes').value,
                 photos: this.tempPhotos,
                 timeLogs: [],
                 rate: 0,
@@ -387,6 +383,10 @@ class App {
         if (btn) btn.style.display = o.status === 'active' ? 'block' : 'none';
         
         document.getElementById('d-rate').value = o.rate || 0;
+        
+        // Cargar observaciones
+        const notesField = document.getElementById('d-notes');
+        if (notesField) notesField.value = o.notes || '';
 
         const photosCard = document.getElementById('card-photos');
         const photosDiv = document.getElementById('detail-photos');
@@ -625,6 +625,11 @@ class App {
     async saveDetail() {
         const o = this.orders.find(x => x.id === this.currentId);
         if (!o) return;
+        
+        // Guardar observaciones
+        const notesField = document.getElementById('d-notes');
+        if (notesField) o.notes = notesField.value;
+        
         o.mats = [];
         document.querySelectorAll('.mat-row').forEach(r => {
             o.mats.push({
@@ -666,6 +671,7 @@ class App {
                     <span>${(h.totals?.total||0).toFixed(2)}€ ${h.paid?'✅':'💳'}</span>
                 </div>
                 <div style="font-size:13px; color:#666; margin-top:4px">${h.work}</div>
+                ${h.notes ? `<div style="font-size:12px; color:#999; margin-top:4px; font-style:italic">📝 ${h.notes}</div>` : ''}
             </div>
         `).join('');
         document.getElementById('modal-hist').classList.add('show');
@@ -713,6 +719,21 @@ class App {
         doc.text(`Km: ${o.veh.km}`, 110, 98);
         
         let y = 135;
+        
+        // OBSERVACIONES EN EL PDF
+        if (o.notes && o.notes.trim() !== '') {
+            doc.setFillColor(254, 243, 199);
+            doc.roundedRect(10, y, 190, 25, 3, 3, 'F');
+            doc.setTextColor(146, 64, 14);
+            doc.setFontSize(10);
+            doc.text('OBSERVACIONES:', 15, y + 7);
+            doc.setFontSize(9);
+            doc.setTextColor(50, 50, 50);
+            const lines = doc.splitTextToSize(o.notes, 175);
+            doc.text(lines, 15, y + 14);
+            y += 30;
+        }
+        
         if (type === 'factura') {
             doc.setFillColor(...color);
             doc.rect(10, y, 190, 10, 'F');
