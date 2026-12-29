@@ -11,13 +11,15 @@ const firebaseConfig = {
 };
 
 let db = null;
+let auth = null;
 let firebaseReady = false;
 
 try {
     firebase.initializeApp(firebaseConfig);
     db = firebase.firestore();
+    auth = firebase.auth();
     firebaseReady = true;
-    console.log('✅ Firebase inicializado');
+    console.log('✅ Firebase y Auth inicializados');
 } catch (err) {
     console.error('❌ Firebase error:', err.message);
 }
@@ -26,11 +28,7 @@ class App {
     constructor() {
         this.orders = [];
         this.settings = {
-            catalog: [
-                {n:'Box 1h', p:15, c:0},
-                {n:'Aceite 5L', p:38, c:20},
-                {n:'Filtro', p:12, c:5}
-            ],
+            catalog: [{n:'Box 1h', p:15, c:0}, {n:'Aceite 5L', p:38, c:20}, {n:'Filtro', p:12, c:5}],
             templates: [
                 {name:'Vehículo listo', text:'Hola {nombre}, tu {matricula} ya está listo. Total: {total}€.'},
                 {name:'Presupuesto', text:'Hola {nombre}, presupuesto para {matricula}: {total}€. ¿Aprobamos?'},
@@ -49,15 +47,72 @@ class App {
         this.signatureScale = 1;
         this.signatureHasContent = false;
         this.sigImageLoading = false;
+        this.signatureIsLoaded = false;
+        this.signatureCssWidth = 0;
+        this.signatureCssHeight = 0;
+        this.signatureInitialized = false;
         this.firebaseLastSuccess = true;
+        this.currentUser = null;
+        this.ordersListener = null;
+        this.settingsListener = null;
+        this.formDirty = false;
+        this.formLoading = false;
     }
 
     async init() {
+        if (!firebaseReady) return;
+        auth.onAuthStateChanged((user) => {
+            if (user) {
+                this.currentUser = user;
+                console.log('✅ Usuario autenticado:', user.email);
+                const emailDisplay = document.getElementById('user-email-display');
+                if (emailDisplay) emailDisplay.innerText = user.email;
+                
+                document.getElementById('screen-login').classList.remove('active');
+                document.getElementById('screen-main').classList.add('active');
+                this.loadAppData();
+            } else {
+                this.currentUser = null;
+                console.log('⚠️ Sin sesión activa');
+                document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+                document.getElementById('screen-login').classList.add('active');
+            }
+        });
+        
+        document.addEventListener('input', (e) => {
+            if (e.target.closest('#form-new') && !this.formLoading) {
+                this.formDirty = true;
+                this.updateDirtyBanner();
+            }
+        });
+        
+        window.addEventListener('resize', () => {
+            if (this.signatureInitialized && document.getElementById('screen-form')?.classList.contains('active')) {
+                this.signatureInitialized = false;
+                this.initSignatureCanvas();
+                if (this.editingOrderId) {
+                    const o = this.orders.find(x => x.id === this.editingOrderId);
+                    if (o?.sig) this.loadSigToCanvas(o.sig);
+                }
+            }
+        });
+    }
+
+    updateDirtyBanner() {
+        const banner = document.getElementById('dirty-banner');
+        if (banner) {
+            if (this.formDirty) banner.classList.add('show');
+            else banner.classList.remove('show');
+        }
+    }
+
+    async loadAppData() {
         try {
             this.loadFromLocalStorage();
             if (firebaseReady && db) {
                 try {
                     await this.loadFromFirebase();
+                    this.cleanupListeners();
                     this.setupRealtimeListeners();
                     this.firebaseLastSuccess = true;
                 } catch (err) {
@@ -65,11 +120,7 @@ class App {
                     this.firebaseLastSuccess = false;
                 }
             }
-            this.canvasNew = document.getElementById('sig-canvas-new');
-            if (this.canvasNew) {
-                this.ctxNew = this.canvasNew.getContext('2d');
-                this.setupSignature();
-            }
+            
             this.loadSettingsUI();
             this.renderCatalogBtns();
             this.renderList();
@@ -92,9 +143,112 @@ class App {
         }
     }
 
+    cleanupListeners() {
+        if (this.ordersListener) {
+            try { this.ordersListener(); } catch(e) {}
+            this.ordersListener = null;
+        }
+        if (this.settingsListener) {
+            try { this.settingsListener(); } catch(e) {}
+            this.settingsListener = null;
+        }
+    }
+
+    initSignatureCanvas() {
+        if (this.signatureInitialized && this.canvasNew && this.signatureCssWidth > 0) {
+            this.clearSig();
+            return;
+        }
+        this.canvasNew = document.getElementById('sig-canvas-new');
+        if (this.canvasNew) {
+            this.ctxNew = this.canvasNew.getContext('2d');
+            this.setupSignature();
+            this.signatureInitialized = true;
+        }
+    }
+
+    toggleAuthMode() {
+        const loginForm = document.getElementById('login-form');
+        const regForm = document.getElementById('register-form');
+        if (loginForm.style.display === 'none') {
+            loginForm.style.display = 'block';
+            regForm.style.display = 'none';
+        } else {
+            loginForm.style.display = 'none';
+            regForm.style.display = 'block';
+        }
+        document.getElementById('login-error').style.display = 'none';
+        document.getElementById('reg-error').style.display = 'none';
+    }
+
+    async login() {
+        const email = document.getElementById('login-email').value.trim();
+        const password = document.getElementById('login-password').value;
+        const errorEl = document.getElementById('login-error');
+        if (!email || !password) { errorEl.innerText = '⚠️ Completa todos los campos'; errorEl.style.display = 'block'; return; }
+        try {
+            this.updateSync('syncing', 'Iniciando sesión...');
+            await auth.signInWithEmailAndPassword(email, password);
+        } catch (error) {
+            console.error('Error login:', error);
+            let msg = 'Error al iniciar sesión.';
+            if (error.code === 'auth/user-not-found' || error.code === 'auth/wrong-password') msg = 'Correo o contraseña incorrectos.';
+            else if (error.code === 'auth/invalid-email') msg = 'El formato del correo no es válido.';
+            else if (error.code === 'auth/too-many-requests') msg = 'Demasiados intentos. Espera un momento.';
+            errorEl.innerText = '❌ ' + msg;
+            errorEl.style.display = 'block';
+            this.updateSync('offline', 'Error de acceso');
+        }
+    }
+
+    async register() {
+        const email = document.getElementById('reg-email').value.trim();
+        const password = document.getElementById('reg-password').value;
+        const errorEl = document.getElementById('reg-error');
+        if (!email || !password) { errorEl.innerText = '⚠️ Completa todos los campos'; errorEl.style.display = 'block'; return; }
+        if (password.length < 6) { errorEl.innerText = '⚠️ La contraseña debe tener al menos 6 caracteres'; errorEl.style.display = 'block'; return; }
+        try {
+            this.updateSync('syncing', 'Creando cuenta...');
+            await auth.createUserWithEmailAndPassword(email, password);
+        } catch (error) {
+            console.error('Error registro:', error);
+            let msg = 'Error al crear la cuenta.';
+            if (error.code === 'auth/email-already-in-use') msg = 'Este correo ya está registrado. Inicia sesión.';
+            else if (error.code === 'auth/weak-password') msg = 'La contraseña es demasiado débil.';
+            errorEl.innerText = '❌ ' + msg;
+            errorEl.style.display = 'block';
+            this.updateSync('offline', 'Error de registro');
+        }
+    }
+
+    async logout() {
+        if (!confirm('¿Cerrar sesión?')) return;
+        try {
+            this.cleanupListeners();
+            
+            this.currentId = null;
+            this.editingOrderId = null;
+            this.orders = [];
+            this.tempPhotos = [];
+            this.signatureInitialized = false;
+            this.formDirty = false;
+            
+            if (this.runningTimer) { clearInterval(this.runningTimer); this.runningTimer = null; }
+            
+            localStorage.removeItem('taller_orders');
+            localStorage.removeItem('taller_settings');
+            
+            await auth.signOut();
+            this.updateSync('synced', '👋 Sesión cerrada');
+        } catch (error) {
+            console.error('Error logout:', error);
+            alert('Error al cerrar sesión');
+        }
+    }
+
     checkRunningTimers() {
         const runningOrder = this.orders.find(o => o.runningSince);
-        if (runningOrder && document.getElementById('screen-detail').classList.contains('active')) {
+        if (runningOrder && document.getElementById('screen-detail')?.classList.contains('active')) {
             this.updateRunningIndicator(runningOrder);
         }
     }
@@ -137,7 +291,8 @@ class App {
 
     setupRealtimeListeners() {
         if (!firebaseReady || !db) return;
-        db.collection('orders').onSnapshot((snap) => {
+        
+        this.ordersListener = db.collection('orders').onSnapshot((snap) => {
             snap.docChanges().forEach(ch => {
                 const data = ch.doc.data();
                 const order = { id: parseInt(ch.doc.id), ...data };
@@ -150,15 +305,12 @@ class App {
                 }
             });
             this.saveToLocalStorage();
-            if (document.getElementById('screen-main').classList.contains('active')) this.renderList();
-            if (document.getElementById('screen-detail').classList.contains('active') && this.currentId) {
+            if (document.getElementById('screen-main')?.classList.contains('active')) this.renderList();
+            if (document.getElementById('screen-detail')?.classList.contains('active') && this.currentId) {
                 const o = this.orders.find(x => x.id === this.currentId);
-                if (o) {
-                    this.renderTimeLogs(o.timeLogs);
-                    this.updateRunningIndicator(o);
-                }
+                if (o) { this.renderTimeLogs(o.timeLogs); this.updateRunningIndicator(o); }
             }
-            if (document.getElementById('screen-summary').classList.contains('active')) this.renderSum();
+            if (document.getElementById('screen-summary')?.classList.contains('active')) this.renderSum();
             this.firebaseLastSuccess = true;
             this.updateSync('synced', 'Sincronizado ✓');
         }, (err) => {
@@ -167,7 +319,7 @@ class App {
             this.updateSync('offline', 'Sin conexión');
         });
 
-        db.collection('settings').doc('main').onSnapshot((doc) => {
+        this.settingsListener = db.collection('settings').doc('main').onSnapshot((doc) => {
             if (doc.exists) {
                 this.settings = {...this.settings, ...doc.data()};
                 this.loadSettingsUI();
@@ -216,7 +368,7 @@ class App {
         const id = data.id;
         delete data.id;
         data.lastModified = new Date().toISOString();
-        data.modifiedBy = this.userId;
+        data.modifiedBy = this.currentUser ? this.currentUser.uid : this.userId;
         try {
             this.updateSync('syncing', 'Sincronizando...');
             await db.collection('orders').doc(id.toString()).set(data);
@@ -246,27 +398,60 @@ class App {
     }
 
     setupSignature() {
-        if (!this.canvasNew || !this.ctxNew) return;
+        if (!this.canvasNew) return;
         const canvas = this.canvasNew;
-        const ctx = this.ctxNew;
-        const dpr = window.devicePixelRatio || 1;
+        
         const rect = canvas.getBoundingClientRect();
+        if (rect.width === 0 || rect.height === 0) {
+            setTimeout(() => this.setupSignature(), 100);
+            return;
+        }
+        
+        const ctx = canvas.getContext('2d');
+        this.ctxNew = ctx;
+        
+        const dpr = window.devicePixelRatio || 1;
         const scale = Math.min(dpr, 2);
+        
         canvas.width = rect.width * scale;
         canvas.height = rect.height * scale;
         ctx.scale(scale, scale);
+        
         this.signatureScale = scale;
         this.signatureHasContent = false;
+        this.signatureIsLoaded = false;
+        this.signatureCssWidth = rect.width;
+        this.signatureCssHeight = rect.height;
+        
+        this.drawSignaturePlaceholder();
+        
         let drawing = false;
-        ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.strokeStyle = '#000';
+        ctx.lineWidth = 2; 
+        ctx.lineCap = 'round'; 
+        ctx.strokeStyle = '#000';
+        
         const getPos = (e) => {
             const r = canvas.getBoundingClientRect();
             const cx = e.touches ? e.touches[0].clientX : e.clientX;
             const cy = e.touches ? e.touches[0].clientY : e.clientY;
             return { x: cx - r.left, y: cy - r.top };
         };
+        
         const start = (e) => { 
             if (e.type === 'touchstart') e.preventDefault(); 
+            
+            if (!this.signatureHasContent && !this.signatureIsLoaded) {
+                ctx.clearRect(0, 0, this.signatureCssWidth, this.signatureCssHeight);
+                const container = canvas.closest('.sig-container');
+                if (container) container.classList.add('has-signature');
+            }
+            
+            if (this.signatureIsLoaded) {
+                ctx.clearRect(0, 0, this.signatureCssWidth, this.signatureCssHeight);
+                this.signatureIsLoaded = false;
+                this.updateSync('synced', '🗑️ Firma anterior borrada');
+            }
+            
             drawing = true; 
             this.signatureHasContent = true;
             const {x,y} = getPos(e); 
@@ -281,6 +466,7 @@ class App {
             ctx.stroke(); 
         };
         const end = () => { drawing = false; };
+        
         canvas.onmousedown = start;
         canvas.onmousemove = draw;
         canvas.onmouseup = end;
@@ -290,42 +476,76 @@ class App {
         canvas.ontouchend = end;
     }
 
+    drawSignaturePlaceholder() {
+        if (!this.ctxNew || !this.canvasNew) return;
+        const ctx = this.ctxNew;
+        const container = this.canvasNew.closest('.sig-container');
+        if (container) container.classList.remove('has-signature');
+        
+        ctx.save();
+        ctx.fillStyle = '#cbd5e1';
+        ctx.font = '14px -apple-system, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('✍️ Firma aquí', this.signatureCssWidth / 2, this.signatureCssHeight / 2);
+        ctx.restore();
+    }
+
     clearSig() {
-        if (this.ctxNew && this.canvasNew) {
-            this.ctxNew.clearRect(0, 0, this.canvasNew.width, this.canvasNew.height);
+        if (this.ctxNew && this.canvasNew && this.signatureCssWidth > 0) {
+            this.ctxNew.clearRect(0, 0, this.signatureCssWidth, this.signatureCssHeight);
             this.signatureHasContent = false;
+            this.signatureIsLoaded = false;
             this.sigImageLoading = false;
+            this.drawSignaturePlaceholder();
         }
     }
 
     loadSigToCanvas(dataUrl) {
-        if (!this.ctxNew || !this.canvasNew || !dataUrl) return;
+        if (!this.ctxNew || !this.canvasNew || !dataUrl || this.signatureCssWidth === 0) return;
         this.sigImageLoading = true;
+        this.signatureIsLoaded = true;
+        
         const img = new Image();
         img.onload = () => {
             if (!this.sigImageLoading) return;
-            const canvas = this.canvasNew;
             const ctx = this.ctxNew;
-            const rect = canvas.getBoundingClientRect();
-            ctx.clearRect(0, 0, canvas.width, canvas.height);
-            ctx.drawImage(img, 0, 0, rect.width, rect.height);
+            
+            ctx.clearRect(0, 0, this.signatureCssWidth, this.signatureCssHeight);
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, this.signatureCssWidth, this.signatureCssHeight);
+            ctx.drawImage(img, 0, 0, this.signatureCssWidth, this.signatureCssHeight);
+            
             this.signatureHasContent = true;
             this.sigImageLoading = false;
+            
+            const container = this.canvasNew.closest('.sig-container');
+            if (container) container.classList.add('has-signature');
         };
-        img.onerror = () => { this.sigImageLoading = false; };
+        img.onerror = () => { 
+            this.sigImageLoading = false;
+            this.signatureIsLoaded = false;
+        };
         img.src = dataUrl;
     }
 
     exportSignature() {
         if (!this.canvasNew || !this.signatureHasContent) return '';
+        
         try {
             const tempCanvas = document.createElement('canvas');
-            tempCanvas.width = 400; tempCanvas.height = 150;
+            tempCanvas.width = 600;
+            tempCanvas.height = 225;
             const tempCtx = tempCanvas.getContext('2d');
+            
             tempCtx.fillStyle = '#ffffff';
-            tempCtx.fillRect(0, 0, 400, 150);
-            tempCtx.drawImage(this.canvasNew, 0, 0, 400, 150);
-            const dataUrl = tempCanvas.toDataURL('image/jpeg', 0.7);
+            tempCtx.fillRect(0, 0, 600, 225);
+            tempCtx.imageSmoothingEnabled = true;
+            tempCtx.imageSmoothingQuality = 'high';
+            
+            tempCtx.drawImage(this.canvasNew, 0, 0, 600, 225);
+            
+            const dataUrl = tempCanvas.toDataURL('image/png');
             return dataUrl.length < 100 ? '' : dataUrl;
         } catch (e) {
             console.error('Error exportando firma:', e);
@@ -349,6 +569,18 @@ class App {
         } else if (cifRegex.test(value)) {
             valid = true;
         }
+        if (errorDiv) errorDiv.style.display = valid ? 'none' : 'block';
+        return valid;
+    }
+
+    validatePhone(input) {
+        const value = input.value.trim();
+        const errorDiv = document.getElementById('phone-error');
+        if (!value) { if (errorDiv) errorDiv.style.display = 'none'; return true; }
+        
+        const digits = value.replace(/\D/g, '');
+        const valid = digits.length >= 9 && digits.length <= 15;
+        
         if (errorDiv) errorDiv.style.display = valid ? 'none' : 'block';
         return valid;
     }
@@ -419,12 +651,20 @@ class App {
     search() { this.renderList(document.getElementById('searchInput').value); }
 
     cancelForm() {
+        if (this.formDirty) {
+            if (!confirm('⚠️ Tienes cambios sin guardar. ¿Salir de todos modos?')) return;
+        }
+        
         if (this.editingOrderId) {
             const orderId = this.editingOrderId;
             this.editingOrderId = null;
+            this.formDirty = false;
             document.getElementById('edit-banner').classList.remove('show');
+            this.updateDirtyBanner();
             this.openDetail(orderId);
         } else {
+            this.formDirty = false;
+            this.updateDirtyBanner();
             this.nav('main');
         }
     }
@@ -455,9 +695,13 @@ class App {
             return;
         }
         this.editingOrderId = o.id;
+        this.formDirty = false;
         document.getElementById('form-title').innerText = `✏️ Editar ${o.invoice}`;
         document.getElementById('form-submit-btn').innerText = '💾 Guardar Cambios';
         document.getElementById('edit-banner').classList.add('show');
+        this.updateDirtyBanner();
+        
+        this.formLoading = true;
         
         document.getElementById('f-plate').value = o.veh.plate || '';
         document.getElementById('f-brand').value = o.veh.brand || '';
@@ -476,29 +720,54 @@ class App {
         
         this.tempPhotos = [...(o.photos || [])];
         this.renderTempPhotos();
-        if (o.sig) this.loadSigToCanvas(o.sig); else this.clearSig();
         
         const hist = document.getElementById('hist-msg'); if (hist) hist.style.display = 'none';
         const dup = document.getElementById('dup-msg'); if (dup) dup.style.display = 'none';
         const nifErr = document.getElementById('nif-error'); if (nifErr) nifErr.style.display = 'none';
+        const phoneErr = document.getElementById('phone-error'); if (phoneErr) phoneErr.style.display = 'none';
         const catSearch = document.getElementById('catalog-search'); if (catSearch) catSearch.value = '';
         
         this.nav('form');
+        
+        setTimeout(() => {
+            this.initSignatureCanvas();
+            if (o.sig) this.loadSigToCanvas(o.sig);
+            else this.clearSig();
+            
+            setTimeout(() => {
+                this.formLoading = false;
+            }, 200);
+        }, 100);
     }
 
     newOrder() {
         this.editingOrderId = null;
+        this.formDirty = false;
         document.getElementById('form-title').innerText = 'Nueva Reparación';
         document.getElementById('form-submit-btn').innerText = 'Crear Orden';
         document.getElementById('edit-banner').classList.remove('show');
+        this.updateDirtyBanner();
+        
+        this.formLoading = true;
+        
         const form = document.getElementById('form-new'); if (form) form.reset();
         const hist = document.getElementById('hist-msg'); if (hist) hist.style.display = 'none';
         const dup = document.getElementById('dup-msg'); if (dup) dup.style.display = 'none';
         const photos = document.getElementById('photos-preview'); if (photos) photos.innerHTML = '';
         const nifErr = document.getElementById('nif-error'); if (nifErr) nifErr.style.display = 'none';
+        const phoneErr = document.getElementById('phone-error'); if (phoneErr) phoneErr.style.display = 'none';
         this.tempPhotos = [];
-        this.clearSig();
+        
         this.nav('form');
+        
+        setTimeout(() => {
+            this.initSignatureCanvas();
+            this.clearSig();
+            
+            setTimeout(() => {
+                this.formLoading = false;
+            }, 200);
+        }, 100);
     }
 
     async saveNewOrder(e) {
@@ -513,6 +782,20 @@ class App {
             
             if (!plate || !brand || !name || !nif || !phone || !work) {
                 alert('⚠️ Rellena todos los campos obligatorios (*)');
+                return;
+            }
+            
+            const nifInput = document.getElementById('f-nif');
+            if (!this.validateNIF(nifInput)) {
+                alert('⚠️ El NIF/CIF no es válido. Corrígelo antes de continuar.');
+                nifInput.focus();
+                return;
+            }
+            
+            const phoneInput = document.getElementById('f-phone');
+            if (!this.validatePhone(phoneInput)) {
+                alert('⚠️ El teléfono no parece válido. Debe tener al menos 9 dígitos.');
+                phoneInput.focus();
                 return;
             }
             
@@ -537,12 +820,18 @@ class App {
                 o.safe = document.getElementById('f-safe').checked;
                 
                 this.saveToLocalStorage();
-                await this.saveOrderToFirebase(o);
+                const result = await this.saveOrderToFirebase(o);
                 
                 const editedId = this.editingOrderId;
                 this.editingOrderId = null;
+                this.formDirty = false;
                 document.getElementById('edit-banner').classList.remove('show');
-                this.updateSync('synced', '✅ Orden actualizada');
+                this.updateDirtyBanner();
+                
+                if (result.success && !result.localOnly) this.updateSync('synced', '✅ Orden actualizada');
+                else if (result.success && result.localOnly) this.updateSync('offline', '✅ Actualizada (solo local)');
+                else this.updateSync('offline', '⚠️ Actualizada local (error sync)');
+                
                 this.openDetail(editedId);
                 return;
             }
@@ -569,8 +858,14 @@ class App {
             
             this.orders.push(order);
             this.saveToLocalStorage();
-            await this.saveOrderToFirebase(order);
-            this.updateSync('synced', '✅ Orden creada');
+            const result = await this.saveOrderToFirebase(order);
+            
+            if (result.success && !result.localOnly) this.updateSync('synced', '✅ Orden creada');
+            else if (result.success && result.localOnly) this.updateSync('offline', '✅ Creada (solo local)');
+            else this.updateSync('offline', '⚠️ Creada local (error sync)');
+            
+            this.formDirty = false;
+            this.updateDirtyBanner();
             this.currentId = id;
             this.openDetail(id);
         } catch (err) {
@@ -580,18 +875,15 @@ class App {
     }
 
     openDetail(id) {
-        console.log('🔵 openDetail() llamado con ID:', id);
         try {
             this.currentId = id;
             const o = this.orders.find(x => x.id === id);
             if (!o) { 
-                console.error('❌ Orden no encontrada:', id);
                 alert('❌ Orden no encontrada'); 
                 this.currentId = null;
                 this.nav('main'); 
                 return; 
             }
-            console.log('✅ Orden encontrada:', o.invoice);
 
             const el = (sel) => document.getElementById(sel);
             if (el('d-id')) el('d-id').innerText = o.invoice;
@@ -643,7 +935,6 @@ class App {
             
             this.calcCosts();
             this.renderCatalogBtns();
-            console.log('✅ Navegando a detalle...');
             this.nav('detail');
         } catch (err) {
             console.error('❌ Error en openDetail:', err);
@@ -743,7 +1034,8 @@ class App {
         if (!startVal || !endVal) { alert('⚠️ Indica fecha/hora de inicio y fin'); return; }
         const start = new Date(startVal), end = new Date(endVal);
         if (end <= start) { alert('⚠️ La hora de fin debe ser posterior'); return; }
-        const o = this.orders.find(x => x.id === this.currentId);
+        const currentId = this._modalOrderId || this.currentId;
+        const o = this.orders.find(x => x.id === currentId);
         if (!o) { alert('❌ Orden no válida'); document.getElementById('modal-manual-time').classList.remove('show'); return; }
         
         const log = { id: Date.now() * 1000 + Math.floor(Math.random() * 1000), start: start.toISOString(), end: end.toISOString(), durationMs: end - start, manual: true, note };
@@ -980,6 +1272,7 @@ class App {
         if (!input.files || !input.files[0]) return;
         if (this.tempPhotos.length >= this.MAX_PHOTOS) { alert(`⚠️ Máximo ${this.MAX_PHOTOS} fotos`); input.value = ''; return; }
         try {
+            // ✅ FIX #3: Quitar async innecesario
             const compressed = await this.compressImageWithExif(input.files[0], 500, 0.4);
             this.tempPhotos.push(compressed);
             this.renderTempPhotos();
@@ -987,7 +1280,8 @@ class App {
         input.value = '';
     }
 
-    async compressImageWithExif(file, maxW, quality) {
+    // ✅ FIX #3: Quitar async innecesario del callback
+    compressImageWithExif(file, maxW, quality) {
         return new Promise((resolve, reject) => {
             if (file.size > 10 * 1024 * 1024) { reject(new Error('Imagen muy grande')); return; }
             const reader = new FileReader();
@@ -995,34 +1289,35 @@ class App {
             reader.onload = (e) => {
                 const img = new Image();
                 img.onerror = () => reject(new Error('Error cargando'));
-                img.onload = async () => {
-                    try {
-                        const orientation = await this.getExifOrientation(file);
-                        const canvas = document.createElement('canvas');
-                        let w = img.width, h = img.height;
-                        const needsSwap = orientation >= 5;
-                        if (needsSwap) {
-                            if (w > maxW) { h = Math.round((h * maxW) / w); w = maxW; }
-                            if (h > maxW) { w = Math.round((w * maxW) / h); h = maxW; }
-                            canvas.width = h; canvas.height = w;
-                        } else {
-                            if (w > maxW) { h = Math.round((h * maxW) / w); w = maxW; }
-                            if (h > maxW) { w = Math.round((w * maxW) / h); h = maxW; }
-                            canvas.width = w; canvas.height = h;
-                        }
-                        const ctx = canvas.getContext('2d');
-                        switch (orientation) {
-                            case 2: ctx.transform(-1, 0, 0, 1, w, 0); break;
-                            case 3: ctx.transform(-1, 0, 0, -1, w, h); break;
-                            case 4: ctx.transform(1, 0, 0, -1, 0, h); break;
-                            case 5: ctx.transform(0, 1, 1, 0, 0, 0); break;
-                            case 6: ctx.transform(0, 1, -1, 0, h, 0); break;
-                            case 7: ctx.transform(0, -1, -1, 0, h, w); break;
-                            case 8: ctx.transform(0, -1, 1, 0, 0, w); break;
-                        }
-                        ctx.drawImage(img, 0, 0, img.width, img.height);
-                        resolve(canvas.toDataURL('image/jpeg', quality));
-                    } catch (err) { reject(err); }
+                img.onload = () => {
+                    this.getExifOrientation(file).then((orientation) => {
+                        try {
+                            const canvas = document.createElement('canvas');
+                            let w = img.width, h = img.height;
+                            const needsSwap = orientation >= 5;
+                            if (needsSwap) {
+                                if (w > maxW) { h = Math.round((h * maxW) / w); w = maxW; }
+                                if (h > maxW) { w = Math.round((w * maxW) / h); h = maxW; }
+                                canvas.width = h; canvas.height = w;
+                            } else {
+                                if (w > maxW) { h = Math.round((h * maxW) / w); w = maxW; }
+                                if (h > maxW) { w = Math.round((w * maxW) / h); h = maxW; }
+                                canvas.width = w; canvas.height = h;
+                            }
+                            const ctx = canvas.getContext('2d');
+                            switch (orientation) {
+                                case 2: ctx.transform(-1, 0, 0, 1, w, 0); break;
+                                case 3: ctx.transform(-1, 0, 0, -1, w, h); break;
+                                case 4: ctx.transform(1, 0, 0, -1, 0, h); break;
+                                case 5: ctx.transform(0, 1, 1, 0, 0, 0); break;
+                                case 6: ctx.transform(0, 1, -1, 0, h, 0); break;
+                                case 7: ctx.transform(0, -1, -1, 0, h, w); break;
+                                case 8: ctx.transform(0, -1, 1, 0, 0, w); break;
+                            }
+                            ctx.drawImage(img, 0, 0, img.width, img.height);
+                            resolve(canvas.toDataURL('image/jpeg', quality));
+                        } catch (err) { reject(err); }
+                    });
                 };
                 img.src = e.target.result;
             };
@@ -1030,7 +1325,7 @@ class App {
         });
     }
 
-    async getExifOrientation(file) {
+    getExifOrientation(file) {
         return new Promise((resolve) => {
             const reader = new FileReader();
             reader.onload = (e) => {
@@ -1165,7 +1460,7 @@ class App {
         
         if (o.work?.trim()) {
             const workLines = doc.splitTextToSize(o.work, 175);
-            const workHeight = Math.min(80, Math.max(18, workLines.length * 5 + 12));
+            const workHeight = Math.min(120, Math.max(18, workLines.length * 5 + 12));
             checkPageBreak(workHeight + 10);
             doc.setFillColor(219, 234, 254); doc.roundedRect(10, y, 190, workHeight, 3, 3, 'F');
             doc.setTextColor(30, 64, 175); doc.setFontSize(10); doc.setFont(undefined, 'bold');
@@ -1237,17 +1532,42 @@ class App {
         }
     }
 
+    // ✅ FIX #1: Usar concatenación en lugar de template literal para evitar interpolación accidental
     showWhatsAppTemplates() {
         const o = this.orders.find(x => x.id === this.currentId);
         if (!o) return;
         const vars = { nombre: o.cli.name || '', matricula: o.veh.plate || '', total: (o.totals?.total || 0).toFixed(2), trabajo: o.work || '' };
-        document.getElementById('wa-templates-list').innerHTML = (this.settings.templates || []).map(tpl => {
+        const listEl = document.getElementById('wa-templates-list');
+        
+        const parts = [];
+        (this.settings.templates || []).forEach((tpl) => {
             let text = tpl.text;
             Object.keys(vars).forEach(key => { text = text.replace(new RegExp(`\\{${key}\\}`, 'g'), vars[key]); });
-            return `<div class="template-item"><strong>${tpl.name}</strong><div class="tpl-text">${text}</div><button class="btn-outline" style="width:100%" onclick="app.sendWhatsAppWithText(\`${text.replace(/`/g, '\\`').replace(/\\/g, '\\\\')}\`)">📤 Usar plantilla</button></div>`;
-        }).join('') || '<p style="color:var(--text-muted)">No hay plantillas</p>';
+            
+            // ✅ FIX #1: Escapar también ${ para evitar interpolación
+            const safeText = text
+                .replace(/\\/g, '\\\\')
+                .replace(/'/g, "\\'")
+                .replace(/"/g, '&quot;')
+                .replace(/\n/g, '\\n')
+                .replace(/\$/g, '\\$'); // ✅ FIX #1: escapar $
+            
+            parts.push('<div class="template-item">');
+            parts.push('<strong>' + this.escapeHtml(tpl.name) + '</strong>');
+            parts.push('<div class="tpl-text">' + this.escapeHtml(text) + '</div>');
+            parts.push('<button class="btn-outline" style="width:100%" onclick="app.sendWhatsAppWithText(\'' + safeText + '\')">📤 Usar plantilla</button>');
+            parts.push('</div>');
+        });
+        
+        listEl.innerHTML = parts.length > 0 ? parts.join('') : '<p style="color:var(--text-muted)">No hay plantillas</p>';
         document.getElementById('wa-custom').value = '';
         document.getElementById('modal-wa').classList.add('show');
+    }
+
+    escapeHtml(text) {
+        const div = document.createElement('div');
+        div.textContent = text;
+        return div.innerHTML;
     }
 
     sendWhatsAppWithText(text) {
@@ -1297,7 +1617,7 @@ class App {
         const syncMsg = o.paid ? '✅ Marcado como pagado' : '💳 Marcado como pendiente';
         this.updateSync('synced', syncMsg);
         this.renderSum();
-        if (document.getElementById('screen-main').classList.contains('active')) this.renderList();
+        if (document.getElementById('screen-main')?.classList.contains('active')) this.renderList();
     }
 
     csv() {
@@ -1338,9 +1658,11 @@ class App {
         }
     }
 
+    // ✅ FIX #2: startsWith(String(year)) explícito
     renderAnnual() {
         const year = parseInt(document.getElementById('annual-year').value) || new Date().getFullYear();
-        const list = this.orders.filter(o => o.createdAt?.startsWith(year) && o.status === 'completed');
+        const yearStr = String(year); // ✅ FIX #2: convertir a string explícitamente
+        const list = this.orders.filter(o => o.createdAt?.startsWith(yearStr) && o.status === 'completed');
         let total=0, profit=0, totalHours=0;
         const clientsMap = {}, materialsMap = {}, monthlyMap = {};
         const monthNames = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
@@ -1356,9 +1678,12 @@ class App {
         });
         const avg = list.length > 0 ? total / list.length : 0;
         let bestMonth = '-', bestAmount = 0;
-        Object.keys(monthlyMap).forEach((m, i) => {
-            if (monthlyMap[m].amount > bestAmount) { bestAmount = monthlyMap[m].amount; bestMonth = monthNames[i]; }
-        });
+        for (let monthIdx = 0; monthIdx < 12; monthIdx++) {
+            if (monthlyMap[monthIdx].amount > bestAmount) {
+                bestAmount = monthlyMap[monthIdx].amount;
+                bestMonth = monthNames[monthIdx];
+            }
+        }
         document.getElementById('a-tot').innerText = total.toFixed(0)+'€';
         document.getElementById('a-profit').innerText = profit.toFixed(0)+'€';
         document.getElementById('a-count').innerText = list.length;
@@ -1438,7 +1763,7 @@ class App {
         const list = document.getElementById('set-templates-list');
         if (!list) return;
         const templates = this.settings.templates || [];
-        list.innerHTML = templates.length > 0 ? templates.map((t,i) => `<div class="template-item"><strong>${t.name}</strong><div class="tpl-text">${t.text}</div><div class="tpl-actions"><button class="btn-clear" onclick="app.delTemplate(${i})">🗑️ Eliminar</button></div></div>`).join('') : '<p style="color:var(--text-muted); text-align:center">Sin plantillas</p>';
+        list.innerHTML = templates.length > 0 ? templates.map((t,i) => `<div class="template-item"><strong>${this.escapeHtml(t.name)}</strong><div class="tpl-text">${this.escapeHtml(t.text)}</div><div class="tpl-actions"><button class="btn-clear" onclick="app.delTemplate(${i})">🗑️ Eliminar</button></div></div>`).join('') : '<p style="color:var(--text-muted); text-align:center">Sin plantillas</p>';
     }
 
     async addTemplate() {
@@ -1467,11 +1792,31 @@ class App {
         let invoiceCounters = {};
         if (firebaseReady && db) {
             try {
-                const doc = await db.collection('counters').doc(`invoice_${new Date().getFullYear()}`).get();
-                if (doc.exists) invoiceCounters[new Date().getFullYear()] = doc.data().current || 0;
-            } catch (e) { console.warn('⚠️ No se pudo obtener contador:', e.message); }
+                const countersSnap = await db.collection('counters').get();
+                countersSnap.docs.forEach(doc => {
+                    const match = doc.id.match(/^invoice_(\d+)$/);
+                    if (match) invoiceCounters[match[1]] = doc.data().current || 0;
+                });
+                
+                if (Object.keys(invoiceCounters).length === 0) {
+                    const currentYear = new Date().getFullYear();
+                    invoiceCounters[currentYear] = this.orders.filter(o => {
+                        if (!o.invoice) return false;
+                        const match = o.invoice.match(/FAC-(\d+)-\d+/);
+                        return match && parseInt(match[1]) === currentYear;
+                    }).length;
+                }
+            } catch (e) { 
+                console.warn('⚠️ No se pudieron obtener contadores:', e.message);
+                const currentYear = new Date().getFullYear();
+                invoiceCounters[currentYear] = this.orders.filter(o => {
+                    if (!o.invoice) return false;
+                    const match = o.invoice.match(/FAC-(\d+)-\d+/);
+                    return match && parseInt(match[1]) === currentYear;
+                }).length;
+            }
         }
-        const data = JSON.stringify({ orders: this.orders, settings: this.settings, invoiceCounters, date: new Date().toISOString(), version: '2.6' });
+        const data = JSON.stringify({ orders: this.orders, settings: this.settings, invoiceCounters, date: new Date().toISOString(), version: '3.2' });
         const blob = new Blob([data], {type:'application/json'});
         const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `backup_${new Date().toISOString().split('T')[0]}.json`; a.click();
         this.updateSync('synced', '✅ Copia descargada');
@@ -1516,7 +1861,6 @@ class App {
         r.readAsText(input.files[0]);
     }
 
-    // ✅ FUNCIÓN CRÍTICA QUE FALTABA O ESTABA CORTADA
     renderCatalogBtns() {
         const c = document.getElementById('cat-btns');
         if (!c) return;
@@ -1568,7 +1912,7 @@ class App {
 }
 
 const app = new App();
-app.init().then(() => console.log('✅ App lista')).catch(e => console.error('❌', e));
+app.init();
 
 if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
