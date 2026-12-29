@@ -38,6 +38,7 @@ class App {
         this.currentId = null;
         this.tempPhotos = [];
         this.recognition = null;
+        this.recognitionRunning = false;
         this.userId = 'user_' + Date.now();
         this.canvasNew = null;
         this.ctxNew = null;
@@ -241,6 +242,8 @@ class App {
             this.formDirty = false;
             
             if (this.runningTimer) { clearInterval(this.runningTimer); this.runningTimer = null; }
+            
+            document.querySelectorAll('.modal.show').forEach(m => m.classList.remove('show'));
             
             localStorage.removeItem('taller_orders');
             localStorage.removeItem('taller_settings');
@@ -592,6 +595,153 @@ class App {
         return valid;
     }
 
+    toggleInsuranceFields() {
+        const active = document.getElementById('f-insurance-active').checked;
+        const fields = document.getElementById('insurance-fields');
+        const card = fields?.closest('.card-insurance');
+        
+        if (fields) fields.style.display = active ? 'block' : 'none';
+        if (card) {
+            if (active) card.classList.add('active');
+            else card.classList.remove('active');
+        }
+        
+        if (!this.formLoading) {
+            this.formDirty = true;
+            this.updateDirtyBanner();
+        }
+    }
+
+    toggleDeductibleAmount() {
+        const hasDeductible = document.getElementById('f-ins-has-deductible').checked;
+        const section = document.getElementById('deductible-amount-section');
+        if (section) section.style.display = hasDeductible ? 'block' : 'none';
+        
+        if (!this.formLoading) {
+            this.formDirty = true;
+            this.updateDirtyBanner();
+        }
+    }
+
+    getInsuranceData() {
+        const active = document.getElementById('f-insurance-active').checked;
+        if (!active) {
+            return {
+                active: false,
+                company: '',
+                policy: '',
+                claimNumber: '',
+                adjuster: '',
+                adjusterPhone: '',
+                hasDeductible: false,
+                deductibleAmount: 0,
+                notes: ''
+            };
+        }
+        
+        return {
+            active: true,
+            company: document.getElementById('f-ins-company').value.trim(),
+            policy: document.getElementById('f-ins-policy').value.trim(),
+            claimNumber: document.getElementById('f-ins-claim').value.trim(),
+            adjuster: document.getElementById('f-ins-adjuster').value.trim(),
+            adjusterPhone: document.getElementById('f-ins-adjuster-phone').value.trim(),
+            hasDeductible: document.getElementById('f-ins-has-deductible').checked,
+            deductibleAmount: parseFloat(document.getElementById('f-ins-deductible-amount').value) || 0,
+            notes: document.getElementById('f-ins-notes').value.trim()
+        };
+    }
+
+    fillInsuranceData(insurance) {
+        const ins = insurance || {};
+        const active = ins.active || false;
+        
+        const activeCheckbox = document.getElementById('f-insurance-active');
+        if (activeCheckbox) activeCheckbox.checked = active;
+        
+        this.toggleInsuranceFields();
+        
+        if (active) {
+            const fields = {
+                'f-ins-company': ins.company || '',
+                'f-ins-policy': ins.policy || '',
+                'f-ins-claim': ins.claimNumber || '',
+                'f-ins-adjuster': ins.adjuster || '',
+                'f-ins-adjuster-phone': ins.adjusterPhone || '',
+                'f-ins-notes': ins.notes || ''
+            };
+            
+            Object.entries(fields).forEach(([id, value]) => {
+                const el = document.getElementById(id);
+                if (el) el.value = value;
+            });
+            
+            const hasDeductible = document.getElementById('f-ins-has-deductible');
+            if (hasDeductible) hasDeductible.checked = ins.hasDeductible || false;
+            this.toggleDeductibleAmount();
+            
+            const deductibleAmount = document.getElementById('f-ins-deductible-amount');
+            if (deductibleAmount) deductibleAmount.value = ins.deductibleAmount || '';
+        }
+    }
+
+    editInsurance() {
+        const o = this.orders.find(x => x.id === this.currentId);
+        if (!o) return;
+        
+        if (o.status === 'completed') {
+            alert('⚠️ No se puede editar el seguro de una orden finalizada. Primero pulsa "🔄 Reabrir".');
+            return;
+        }
+        
+        this.editingOrderId = o.id;
+        this.formDirty = false;
+        document.getElementById('form-title').innerText = `✏️ Editar Seguro - ${o.invoice}`;
+        document.getElementById('form-submit-btn').innerText = '💾 Guardar Seguro';
+        document.getElementById('edit-banner').classList.add('show');
+        this.updateDirtyBanner();
+        
+        this.formLoading = true;
+        
+        document.getElementById('f-plate').value = o.veh?.plate || '';
+        document.getElementById('f-brand').value = o.veh?.brand || '';
+        document.getElementById('f-km').value = o.veh?.km || '';
+        document.getElementById('f-name').value = o.cli?.name || '';
+        document.getElementById('f-nif').value = o.cli?.nif || '';
+        document.getElementById('f-phone').value = o.cli?.phone || '';
+        document.getElementById('f-addr').value = o.cli?.addr || '';
+        document.getElementById('f-city').value = o.cli?.city || '';
+        document.getElementById('f-cp').value = o.cli?.cp || '';
+        document.getElementById('f-prov').value = o.cli?.prov || '';
+        document.getElementById('f-urgent').checked = o.urgent || false;
+        document.getElementById('f-work').value = o.work || '';
+        document.getElementById('f-notes').value = o.notes || '';
+        document.getElementById('f-safe').checked = o.safe !== false;
+        
+        this.fillInsuranceData(o.insurance);
+        
+        this.tempPhotos = [...(o.photos || [])];
+        this.renderTempPhotos();
+        
+        const hist = document.getElementById('hist-msg'); if (hist) hist.style.display = 'none';
+        const dup = document.getElementById('dup-msg'); if (dup) dup.style.display = 'none';
+        const nifErr = document.getElementById('nif-error'); if (nifErr) nifErr.style.display = 'none';
+        const phoneErr = document.getElementById('phone-error'); if (phoneErr) phoneErr.style.display = 'none';
+        const catSearch = document.getElementById('catalog-search'); if (catSearch) catSearch.value = '';
+        
+        this.nav('form');
+        
+        setTimeout(() => {
+            this.initSignatureCanvas();
+            if (o.sig) this.loadSigToCanvas(o.sig);
+            else this.clearSig();
+            
+            setTimeout(() => {
+                this.formLoading = false;
+            }, 200);
+        }, 100);
+    }
+
     nav(screen) {
         document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
         const target = document.getElementById(`screen-${screen}`);
@@ -616,7 +766,8 @@ class App {
                    (o.veh?.plate?.toLowerCase().includes(search)) ||
                    (o.invoice?.toLowerCase().includes(search)) ||
                    (o.work?.toLowerCase().includes(search)) ||
-                   (o.notes?.toLowerCase().includes(search));
+                   (o.notes?.toLowerCase().includes(search)) ||
+                   (o.insurance?.company?.toLowerCase().includes(search) || false);
         }).sort((a,b) => {
             if (a.urgent && !b.urgent) return -1;
             if (!a.urgent && b.urgent) return 1;
@@ -645,9 +796,10 @@ class App {
         } else {
             activeOrders.forEach(o => {
                 const div = document.createElement('div');
-                div.className = 'order-card-premium' + (o.urgent ? ' urgent' : '');
+                const hasInsurance = o.insurance?.active;
+                div.className = 'order-card-premium' + (o.urgent ? ' urgent' : '') + (hasInsurance ? ' insurance' : '');
                 
-                const initials = (o.cli.name || '??').split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase();
+                const initials = (o.cli?.name || '??').split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase();
                 const workPreview = (o.work || '').substring(0, 50);
                 const timeInfo = o.totalHoursDecimal ? `${o.totalHoursDecimal.toFixed(1)}h` : '0h';
                 
@@ -655,11 +807,12 @@ class App {
                     <div class="order-card-top">
                         <div class="order-avatar">${initials}</div>
                         <div class="order-main-info">
-                            <div class="order-plate">${o.veh.plate}</div>
-                            <div class="order-client">${o.cli.name}</div>
+                            <div class="order-plate">${o.veh?.plate || ''}</div>
+                            <div class="order-client">${o.cli?.name || ''}</div>
                         </div>
                         <div class="order-meta">
                             ${o.urgent ? '<span class="urgent-badge">⚡</span>' : ''}
+                            ${hasInsurance ? '<span class="insurance-badge">🛡️</span>' : ''}
                             <span class="order-time">${timeInfo}</span>
                         </div>
                     </div>
@@ -687,14 +840,14 @@ class App {
                 const div = document.createElement('div');
                 div.className = 'simple-item-premium' + (o.paid ? ' paid' : ' unpaid') + (o.urgent ? ' urgent' : '');
                 
-                const initials = (o.cli.name || '??').split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase();
+                const initials = (o.cli?.name || '??').split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase();
                 
                 div.innerHTML = `
                     <div class="simple-item-left">
                         <div class="simple-avatar">${initials}</div>
                         <div class="simple-info">
-                            <div class="simple-plate">${o.veh.plate}</div>
-                            <div class="simple-client">${o.cli.name}</div>
+                            <div class="simple-plate">${o.veh?.plate || ''}</div>
+                            <div class="simple-client">${o.cli?.name || ''}</div>
                         </div>
                     </div>
                     <div class="simple-item-right">
@@ -763,20 +916,22 @@ class App {
         
         this.formLoading = true;
         
-        document.getElementById('f-plate').value = o.veh.plate || '';
-        document.getElementById('f-brand').value = o.veh.brand || '';
-        document.getElementById('f-km').value = o.veh.km || '';
-        document.getElementById('f-name').value = o.cli.name || '';
-        document.getElementById('f-nif').value = o.cli.nif || '';
-        document.getElementById('f-phone').value = o.cli.phone || '';
-        document.getElementById('f-addr').value = o.cli.addr || '';
-        document.getElementById('f-city').value = o.cli.city || '';
-        document.getElementById('f-cp').value = o.cli.cp || '';
-        document.getElementById('f-prov').value = o.cli.prov || '';
+        document.getElementById('f-plate').value = o.veh?.plate || '';
+        document.getElementById('f-brand').value = o.veh?.brand || '';
+        document.getElementById('f-km').value = o.veh?.km || '';
+        document.getElementById('f-name').value = o.cli?.name || '';
+        document.getElementById('f-nif').value = o.cli?.nif || '';
+        document.getElementById('f-phone').value = o.cli?.phone || '';
+        document.getElementById('f-addr').value = o.cli?.addr || '';
+        document.getElementById('f-city').value = o.cli?.city || '';
+        document.getElementById('f-cp').value = o.cli?.cp || '';
+        document.getElementById('f-prov').value = o.cli?.prov || '';
         document.getElementById('f-urgent').checked = o.urgent || false;
         document.getElementById('f-work').value = o.work || '';
         document.getElementById('f-notes').value = o.notes || '';
         document.getElementById('f-safe').checked = o.safe !== false;
+        
+        this.fillInsuranceData(o.insurance);
         
         this.tempPhotos = [...(o.photos || [])];
         this.renderTempPhotos();
@@ -817,6 +972,10 @@ class App {
         const nifErr = document.getElementById('nif-error'); if (nifErr) nifErr.style.display = 'none';
         const phoneErr = document.getElementById('phone-error'); if (phoneErr) phoneErr.style.display = 'none';
         this.tempPhotos = [];
+        
+        const insActive = document.getElementById('f-insurance-active');
+        if (insActive) insActive.checked = false;
+        this.toggleInsuranceFields();
         
         this.nav('form');
         
@@ -859,6 +1018,18 @@ class App {
                 return;
             }
             
+            const insuranceActive = document.getElementById('f-insurance-active').checked;
+            let insuranceData = null;
+            if (insuranceActive) {
+                const company = document.getElementById('f-ins-company').value.trim();
+                const policy = document.getElementById('f-ins-policy').value.trim();
+                if (!company || !policy) {
+                    alert('⚠️ Si la reparación es por seguro, debes indicar la compañía y el número de póliza.');
+                    return;
+                }
+                insuranceData = this.getInsuranceData();
+            }
+            
             if (this.editingOrderId) {
                 const o = this.orders.find(x => x.id === this.editingOrderId);
                 if (!o) return;
@@ -878,6 +1049,7 @@ class App {
                 o.photos = this.tempPhotos;
                 o.sig = this.exportSignature();
                 o.safe = document.getElementById('f-safe').checked;
+                o.insurance = insuranceData;
                 
                 this.saveToLocalStorage();
                 const result = await this.saveOrderToFirebase(o);
@@ -886,11 +1058,18 @@ class App {
                 this.editingOrderId = null;
                 this.formDirty = false;
                 document.getElementById('edit-banner').classList.remove('show');
-                this.updateDirtyBanner();
                 
-                if (result.success && !result.localOnly) this.updateSync('synced', '✅ Orden actualizada');
-                else if (result.success && result.localOnly) this.updateSync('offline', '✅ Actualizada (solo local)');
-                else this.updateSync('offline', '⚠️ Actualizada local (error sync)');
+                if (result.success && !result.localOnly) {
+                    this.updateDirtyBanner();
+                    this.updateSync('synced', '✅ Orden actualizada');
+                } else if (result.success && result.localOnly) {
+                    this.updateDirtyBanner();
+                    this.updateSync('offline', '✅ Actualizada (solo local)');
+                } else {
+                    this.formDirty = true;
+                    this.updateDirtyBanner();
+                    this.updateSync('offline', '⚠️ Error al sincronizar. Cambios guardados localmente.');
+                }
                 
                 this.openDetail(editedId);
                 return;
@@ -913,19 +1092,28 @@ class App {
                 cli: { name, nif, addr: document.getElementById('f-addr').value, city: document.getElementById('f-city').value, prov: document.getElementById('f-prov').value, cp: document.getElementById('f-cp').value, phone },
                 work, notes: document.getElementById('f-notes').value, photos: this.tempPhotos, timeLogs: [], rate: 0, discount: 0, mats: [],
                 totals: { labor:0, mat:0, subtotal:0, discount:0, base:0, iva:0, total:0, profit:0 },
-                sig: this.exportSignature(), safe: document.getElementById('f-safe').checked
+                sig: this.exportSignature(), safe: document.getElementById('f-safe').checked,
+                insurance: insuranceData
             };
             
             this.orders.push(order);
             this.saveToLocalStorage();
             const result = await this.saveOrderToFirebase(order);
             
-            if (result.success && !result.localOnly) this.updateSync('synced', '✅ Orden creada');
-            else if (result.success && result.localOnly) this.updateSync('offline', '✅ Creada (solo local)');
-            else this.updateSync('offline', '⚠️ Creada local (error sync)');
+            if (result.success && !result.localOnly) {
+                this.formDirty = false;
+                this.updateDirtyBanner();
+                this.updateSync('synced', '✅ Orden creada');
+            } else if (result.success && result.localOnly) {
+                this.formDirty = false;
+                this.updateDirtyBanner();
+                this.updateSync('offline', '✅ Creada (solo local)');
+            } else {
+                this.formDirty = true;
+                this.updateDirtyBanner();
+                this.updateSync('offline', '⚠️ Error al sincronizar. Orden guardada localmente.');
+            }
             
-            this.formDirty = false;
-            this.updateDirtyBanner();
             this.currentId = id;
             this.openDetail(id);
         } catch (err) {
@@ -944,26 +1132,34 @@ class App {
                 this.nav('main'); 
                 return; 
             }
+            
+            if (!o.veh || !o.cli) {
+                console.error('❌ Orden con datos corruptos:', o.id);
+                alert('❌ Esta orden tiene datos corruptos y no se puede mostrar.');
+                this.currentId = null;
+                this.nav('main');
+                return;
+            }
 
             const el = (sel) => document.getElementById(sel);
             
-            if (el('d-invoice-header')) el('d-invoice-header').textContent = o.invoice;
-            if (el('d-plate-header')) el('d-plate-header').textContent = o.veh.plate;
+            if (el('d-invoice-header')) el('d-invoice-header').textContent = o.invoice || '';
+            if (el('d-plate-header')) el('d-plate-header').textContent = o.veh?.plate || '';
             
             const avatarEl = el('d-avatar');
             if (avatarEl) {
-                const initials = (o.cli.name || '??').split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase();
+                const initials = (o.cli?.name || '??').split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase();
                 avatarEl.textContent = initials;
             }
             
-            if (el('d-cli')) el('d-cli').textContent = o.cli.name;
-            if (el('d-phone')) el('d-phone').textContent = '📞 ' + (o.cli.phone || 'Sin teléfono');
+            if (el('d-cli')) el('d-cli').textContent = o.cli?.name || 'Sin nombre';
+            if (el('d-phone')) el('d-phone').textContent = '📞 ' + (o.cli?.phone || 'Sin teléfono');
             
-            const locationText = `${o.cli.city||''}${o.cli.prov ? ' ('+o.cli.prov+')' : ''}`.trim();
+            const locationText = `${o.cli?.city || ''}${o.cli?.prov ? ' ('+o.cli.prov+')' : ''}`.trim();
             if (el('d-loc')) el('d-loc').textContent = locationText ? '📍 ' + locationText : '📍 Sin ubicación';
             
-            const kmText = (o.veh.km && o.veh.km > 0) ? ` · ${o.veh.km}km` : '';
-            if (el('d-veh')) el('d-veh').textContent = `${o.veh.plate} | ${o.veh.brand}${kmText}`;
+            const kmText = (o.veh?.km && o.veh.km > 0) ? ` · ${o.veh.km}km` : '';
+            if (el('d-veh')) el('d-veh').textContent = `${o.veh?.plate || ''} | ${o.veh?.brand || ''}${kmText}`;
             
             const statusBadge = el('d-status-badge');
             if (statusBadge) {
@@ -984,6 +1180,50 @@ class App {
                     if (statusText) statusText.style.color = 'var(--text-muted)';
                     if (statusDot) statusDot.style.background = 'var(--text-muted)';
                 }
+            }
+            
+            const insBadge = el('d-insurance-badge');
+            const insCard = el('d-insurance-card');
+            if (o.insurance?.active) {
+                if (insBadge) {
+                    insBadge.style.display = 'flex';
+                    const companyEl = el('d-ins-company');
+                    if (companyEl) companyEl.textContent = o.insurance.company || '-';
+                }
+                if (insCard) {
+                    insCard.style.display = 'block';
+                    if (el('d-ins-detail-company')) el('d-ins-detail-company').textContent = o.insurance.company || '-';
+                    if (el('d-ins-detail-policy')) el('d-ins-detail-policy').textContent = o.insurance.policy || '-';
+                    if (el('d-ins-detail-claim')) el('d-ins-detail-claim').textContent = o.insurance.claimNumber || 'No indicado';
+                    if (el('d-ins-detail-adjuster')) el('d-ins-detail-adjuster').textContent = o.insurance.adjuster || 'No indicado';
+                    if (el('d-ins-detail-adjuster-phone')) {
+                        const phone = o.insurance.adjusterPhone;
+                        el('d-ins-detail-adjuster-phone').textContent = phone ? '📞 ' + phone : 'No indicado';
+                    }
+                    if (el('d-ins-detail-deductible')) {
+                        if (o.insurance.hasDeductible) {
+                            el('d-ins-detail-deductible').textContent = (o.insurance.deductibleAmount || 0).toFixed(2) + ' €';
+                            el('d-ins-detail-deductible').style.color = 'var(--warning)';
+                        } else {
+                            el('d-ins-detail-deductible').textContent = 'Sin franquicia';
+                            el('d-ins-detail-deductible').style.color = 'var(--success)';
+                        }
+                    }
+                    // ✅ CORREGIDO: textContent simple (no textContent.textContent)
+                    const notesEl = el('d-ins-detail-notes');
+                    const notesTextEl = el('d-ins-detail-notes-text');
+                    if (notesEl && notesTextEl) {
+                        if (o.insurance.notes) {
+                            notesEl.style.display = 'block';
+                            notesTextEl.textContent = o.insurance.notes;
+                        } else {
+                            notesEl.style.display = 'none';
+                        }
+                    }
+                }
+            } else {
+                if (insBadge) insBadge.style.display = 'none';
+                if (insCard) insCard.style.display = 'none';
             }
             
             const btnFinish = el('btn-finish'), btnReopen = el('btn-reopen'), btnEdit = el('btn-edit'), btnDelete = el('btn-delete');
@@ -1265,7 +1505,7 @@ class App {
         const o = this.orders.find(x => x.id === this.currentId);
         if (!o) return;
         if (this.editingOrderId) { this.editingOrderId = null; document.getElementById('edit-banner').classList.remove('show'); }
-        if (!confirm(`¿Duplicar orden de ${o.cli.name} (${o.veh.plate})?\n\n✅ Se conservarán: Cliente, vehículo, tarifa\n❌ Se limpiarán: Trabajo, observaciones, tiempos, materiales, fotos, firma\n\nPulsa ACEPTAR.`)) return;
+        if (!confirm(`¿Duplicar orden de ${o.cli?.name || ''} (${o.veh?.plate || ''})?\n\n✅ Se conservarán: Cliente, vehículo, tarifa, seguro\n❌ Se limpiarán: Trabajo, observaciones, tiempos, materiales, fotos, firma\n\nPulsa ACEPTAR.`)) return;
         try {
             const newId = Date.now() * 1000 + Math.floor(Math.random() * 1000);
             const invoice = await this.getNextInvoiceNumber();
@@ -1274,7 +1514,8 @@ class App {
                 veh: { ...o.veh }, cli: { ...o.cli }, rate: o.rate || 0, discount: 0,
                 work: '', notes: '', photos: [], timeLogs: [], mats: [],
                 totals: { labor:0, mat:0, subtotal:0, discount:0, base:0, iva:0, total:0, profit:0 },
-                sig: '', safe: false
+                sig: '', safe: false,
+                insurance: o.insurance ? {...o.insurance} : null
             };
             this.orders.push(newOrder);
             this.saveToLocalStorage();
@@ -1408,9 +1649,20 @@ class App {
         this.calcCosts();
         this.saveToLocalStorage();
         const result = await this.saveOrderToFirebase(o);
-        if (result.success && !result.localOnly) this.updateSync('synced', '✅ Cambios guardados');
-        else if (result.success && result.localOnly) this.updateSync('offline', '✅ Guardados (solo local)');
-        else this.updateSync('offline', '⚠️ Guardados local (error sync)');
+        
+        if (result.success && !result.localOnly) {
+            this.formDirty = false;
+            this.updateDirtyBanner();
+            this.updateSync('synced', '✅ Cambios guardados');
+        } else if (result.success && result.localOnly) {
+            this.formDirty = false;
+            this.updateDirtyBanner();
+            this.updateSync('offline', '✅ Guardados (solo local)');
+        } else {
+            this.formDirty = true;
+            this.updateDirtyBanner();
+            this.updateSync('offline', '⚠️ Error al sincronizar');
+        }
     }
 
     takePhoto() { 
@@ -1526,6 +1778,12 @@ class App {
     voice(targetId) {
         const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
         if (!SR) { alert('Dictado no soportado. Usa Chrome.'); return; }
+        
+        if (this.recognitionRunning) {
+            try { this.recognition.stop(); } catch(e) {}
+            return;
+        }
+        
         if (!this.recognition) {
             this.recognition = new SR();
             this.recognition.lang = 'es-ES';
@@ -1535,14 +1793,28 @@ class App {
         const target = document.getElementById(targetId);
         if (!target) return;
         const btn = document.querySelector(`[onclick="app.voice('${targetId}')"]`);
-        this.recognition.onstart = () => { if (btn) btn.classList.add('recording'); };
+        
+        this.recognition.onstart = () => { 
+            this.recognitionRunning = true;
+            if (btn) btn.classList.add('recording'); 
+        };
         this.recognition.onresult = (e) => {
             target.value += (target.value ? ' ' : '') + e.results[0][0].transcript;
             if (btn) btn.classList.remove('recording');
+            this.recognitionRunning = false;
         };
-        this.recognition.onerror = () => { if (btn) btn.classList.remove('recording'); };
-        this.recognition.onend = () => { if (btn) btn.classList.remove('recording'); };
-        try { this.recognition.start(); } catch (e) { console.error('Error voz:', e); }
+        this.recognition.onerror = () => { 
+            if (btn) btn.classList.remove('recording'); 
+            this.recognitionRunning = false;
+        };
+        this.recognition.onend = () => { 
+            if (btn) btn.classList.remove('recording'); 
+            this.recognitionRunning = false;
+        };
+        try { this.recognition.start(); } catch (e) { 
+            console.error('Error voz:', e); 
+            this.recognitionRunning = false;
+        }
     }
 
     checkHistory(plate) {
@@ -1565,25 +1837,50 @@ class App {
     showHistModal() {
         const o = this.orders.find(x => x.id === this.currentId);
         if (!o) return;
-        const hist = this.orders.filter(x => x.veh?.plate === o.veh.plate).sort((a,b) => b.id - a.id);
-        document.getElementById('hist-content').innerHTML = hist.map(h => {
-            const photosHtml = (h.photos?.length > 0) ? `<div class="hist-item-photos">${h.photos.slice(0,4).map(p => `<img src="${p}" onclick="app.showPhoto('${p.replace(/'/g, "\\'")}')">`).join('')}</div>` : '';
-            const totalMs = (h.timeLogs || []).reduce((sum, l) => sum + (l.durationMs || 0), 0);
-            const hours = Math.floor(totalMs / 3600000), mins = Math.round((totalMs % 3600000) / 60000);
-            const timesHtml = totalMs > 0 ? `<div class="hist-item-times">⏱️ ${hours}h ${String(mins).padStart(2,'0')}min trabajadas</div>` : '';
-            return `<div class="hist-item">
-                <div class="hist-item-header"><strong>${new Date(h.createdAt).toLocaleDateString('es-ES')}</strong><span>${(h.totals?.total||0).toFixed(2)}€ ${h.paid?'✅':'💳'}</span></div>
-                <div class="hist-item-work">${h.work || 'Sin descripción'}</div>
-                ${timesHtml}
-                ${h.notes ? `<div class="hist-item-notes">📝 ${h.notes}</div>` : ''}
-                ${photosHtml}
-            </div>`;
-        }).join('') || '<p style="color:var(--text-muted); text-align:center">Sin historial</p>';
+        const plate = o.veh?.plate;
+        if (!plate) {
+            alert('⚠️ Esta orden no tiene matrícula registrada');
+            return;
+        }
+        const hist = this.orders.filter(x => x.veh?.plate === plate && x.id !== o.id).sort((a,b) => b.id - a.id);
+        
+        const content = document.getElementById('hist-content');
+        if (hist.length === 0) {
+            content.innerHTML = `
+                <div class="empty-state-premium empty-state-compact">
+                    <div class="empty-icon-wrapper small">
+                        <div class="empty-icon">📜</div>
+                    </div>
+                    <h3 class="empty-title small">Sin historial</h3>
+                    <p class="empty-description small">Este vehículo (${plate}) no tiene reparaciones anteriores registradas</p>
+                </div>
+            `;
+        } else {
+            content.innerHTML = hist.map(h => {
+                const photosHtml = (h.photos?.length > 0) ? `<div class="hist-item-photos">${h.photos.slice(0,4).map(p => `<img src="${p}" onclick="app.showPhoto('${p.replace(/'/g, "\\'")}')">`).join('')}</div>` : '';
+                const totalMs = (h.timeLogs || []).reduce((sum, l) => sum + (l.durationMs || 0), 0);
+                const hours = Math.floor(totalMs / 3600000), mins = Math.round((totalMs % 3600000) / 60000);
+                const timesHtml = totalMs > 0 ? `<div class="hist-item-times">⏱️ ${hours}h ${String(mins).padStart(2,'0')}min trabajadas</div>` : '';
+                const insuranceHtml = h.insurance?.active ? `<div class="hist-item-times" style="color: var(--insurance-text);">🛡️ Seguro: ${h.insurance.company}</div>` : '';
+                return `<div class="hist-item">
+                    <div class="hist-item-header"><strong>${new Date(h.createdAt).toLocaleDateString('es-ES')}</strong><span>${(h.totals?.total||0).toFixed(2)}€ ${h.paid?'✅':'💳'}</span></div>
+                    <div class="hist-item-work">${h.work || 'Sin descripción'}</div>
+                    ${timesHtml}
+                    ${insuranceHtml}
+                    ${h.notes ? `<div class="hist-item-notes">📝 ${h.notes}</div>` : ''}
+                    ${photosHtml}
+                </div>`;
+            }).join('');
+        }
         document.getElementById('modal-hist').classList.add('show');
     }
 
     generatePdfContent(doc, o, type) {
         const s = this.settings, color = [37, 99, 235];
+        const EURO = String.fromCharCode(8364);
+        const N_ACUTE = String.fromCharCode(209);
+        const O_ACUTE = String.fromCharCode(243);
+        
         doc.setFillColor(...color); doc.rect(0, 0, 210, 40, 'F'); doc.setTextColor(255, 255, 255);
         if (s.logo) { try { doc.addImage(s.logo, s.logo.startsWith('data:image/png') ? 'PNG' : 'JPEG', 10, 5, 30, 30); } catch(e){} }
         doc.setFontSize(20); doc.text(s.name || 'TALLER', 50, 20);
@@ -1596,15 +1893,65 @@ class App {
         doc.setDrawColor(220, 220, 220); doc.setFillColor(248, 250, 252);
         doc.roundedRect(10, 75, 190, 45, 3, 3, 'FD');
         doc.setTextColor(37, 99, 235); doc.setFontSize(11);
-        doc.text('CLIENTE', 15, 85); doc.text('VEHÍCULO', 110, 85);
+        doc.text('CLIENTE', 15, 85); doc.text('VEH' + String.fromCharCode(205) + 'CULO', 110, 85);
         doc.setTextColor(50, 50, 50); doc.setFontSize(10);
-        doc.text(`${o.cli.name} (${o.cli.nif})`, 15, 92);
-        doc.text(`${o.cli.addr || ''}, ${o.cli.cp || ''} ${o.cli.city || ''}`, 15, 98);
-        doc.text(`${o.veh.plate} | ${o.veh.brand}`, 110, 92);
-        doc.text((o.veh.km && o.veh.km > 0) ? `Km: ${o.veh.km}` : 'Km: -', 110, 98);
+        doc.text(`${o.cli?.name || ''} (${o.cli?.nif || ''})`, 15, 92);
+        doc.text(`${o.cli?.addr || ''}, ${o.cli?.cp || ''} ${o.cli?.city || ''}`, 15, 98);
+        doc.text(`${o.veh?.plate || ''} | ${o.veh?.brand || ''}`, 110, 92);
+        doc.text((o.veh?.km && o.veh.km > 0) ? `Km: ${o.veh.km}` : 'Km: -', 110, 98);
         
         let y = 130;
         const checkPageBreak = (needed) => { if (y + needed > 280) { doc.addPage(); y = 20; return true; } return false; };
+        
+        // ✅ CORREGIDO: Acentos y € correctos
+        if (o.insurance?.active) {
+            checkPageBreak(50);
+            doc.setFillColor(239, 246, 255);
+            doc.roundedRect(10, y, 190, 40, 3, 3, 'F');
+            doc.setDrawColor(59, 130, 246);
+            doc.setLineWidth(0.5);
+            doc.roundedRect(10, y, 190, 40, 3, 3, 'S');
+            
+            doc.setTextColor(30, 64, 175);
+            doc.setFontSize(10);
+            doc.setFont(undefined, 'bold');
+            doc.text('REPARACI' + N_ACUTE + 'N POR SEGURO', 15, y + 7);
+            
+            doc.setFont(undefined, 'normal');
+            doc.setTextColor(30, 41, 59);
+            doc.setFontSize(9);
+            
+            doc.text('Compa' + String.fromCharCode(241) + 'ia: ' + (o.insurance.company || '-'), 15, y + 15);
+            doc.text('P' + O_ACUTE + 'liza: ' + (o.insurance.policy || '-'), 15, y + 21);
+            
+            const col2 = 110;
+            if (o.insurance.claimNumber) {
+                doc.text('Siniestro: ' + o.insurance.claimNumber, col2, y + 15);
+            }
+            if (o.insurance.adjuster) {
+                doc.text('Perito: ' + o.insurance.adjuster, col2, y + 21);
+            }
+            if (o.insurance.adjusterPhone) {
+                doc.text('Tel. Perito: ' + o.insurance.adjusterPhone, col2, y + 27);
+            }
+            
+            if (o.insurance.hasDeductible) {
+                doc.setTextColor(234, 88, 12);
+                doc.setFont(undefined, 'bold');
+                doc.text('Franquicia: ' + (o.insurance.deductibleAmount || 0).toFixed(2) + ' ' + EURO, 15, y + 33);
+                doc.setTextColor(30, 41, 59);
+                doc.setFont(undefined, 'normal');
+                doc.text('(Paga el cliente)', 80, y + 33);
+            } else {
+                doc.setTextColor(16, 185, 129);
+                doc.setFont(undefined, 'bold');
+                doc.text('Sin franquicia', 15, y + 33);
+                doc.setTextColor(30, 41, 59);
+                doc.setFont(undefined, 'normal');
+            }
+            
+            y += 45;
+        }
         
         if (o.work?.trim()) {
             const workLines = doc.splitTextToSize(o.work, 175);
@@ -1639,28 +1986,42 @@ class App {
                     const s = new Date(log.start), e = new Date(log.end);
                     const hours = log.durationMs / 3600000; totalHours += hours;
                     const h = Math.floor(hours), m = Math.round((hours - h) * 60);
-                    doc.text(`• ${s.toLocaleDateString('es-ES')}: ${s.toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'})} - ${e.toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'})} (${h}h ${m}min)${log.manual?' [Manual]':''}`, 15, y);
+                    doc.text('• ' + s.toLocaleDateString('es-ES') + ': ' + s.toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'}) + ' - ' + e.toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'}) + ' (' + h + 'h ' + m + 'min)' + (log.manual?' [Manual]':''), 15, y);
                     y += 6;
                 });
                 checkPageBreak(10); doc.setFont(undefined, 'bold');
-                doc.text(`TOTAL: ${Math.floor(totalHours)}h ${Math.round((totalHours%1)*60)}min × ${o.rate}€/h = ${o.totals.labor.toFixed(2)}€`, 15, y); y += 10;
+                const rate = o.rate || 0;
+                doc.text('TOTAL: ' + Math.floor(totalHours) + 'h ' + Math.round((totalHours%1)*60) + 'min x ' + rate + EURO + '/h = ' + (o.totals?.labor || 0).toFixed(2) + EURO, 15, y); y += 10;
             }
             checkPageBreak(20); doc.setFillColor(...color); doc.rect(10, y, 190, 10, 'F');
             doc.setTextColor(255, 255, 255); doc.setFontSize(10); doc.setFont(undefined, 'bold');
             doc.text('CONCEPTO', 15, y+7); doc.text('TOTAL', 185, y+7, {align:'right'});
             doc.setFont(undefined, 'normal'); y += 15; doc.setTextColor(50, 50, 50);
-            if (o.totals.labor > 0) { checkPageBreak(10); doc.text('Mano de Obra', 15, y); doc.text(o.totals.labor.toFixed(2)+' €', 185, y, {align:'right'}); y += 10; }
-            (o.mats || []).forEach(m => { checkPageBreak(10); doc.text(`${m.n || 'Varios'} (${m.q}ud)`, 15, y); doc.text((m.q*m.p).toFixed(2)+' €', 185, y, {align:'right'}); y += 10; });
+            if ((o.totals?.labor || 0) > 0) { checkPageBreak(10); doc.text('Mano de Obra', 15, y); doc.text(o.totals.labor.toFixed(2) + ' ' + EURO, 185, y, {align:'right'}); y += 10; }
+            (o.mats || []).forEach(m => { checkPageBreak(10); doc.text((m.n || 'Varios') + ' (' + m.q + 'ud)', 15, y); doc.text((m.q*m.p).toFixed(2) + ' ' + EURO, 185, y, {align:'right'}); y += 10; });
             checkPageBreak(50); y += 5; doc.line(130, y, 200, y); y += 8;
-            doc.text('Subtotal:', 130, y); doc.text((o.totals.subtotal||0).toFixed(2)+' €', 185, y, {align:'right'}); y += 7;
-            if (o.totals.discount > 0) {
-                doc.setTextColor(234, 88, 12); doc.text(`Descuento (${o.discount}%):`, 130, y); doc.text(`-${o.totals.discount.toFixed(2)} €`, 185, y, {align:'right'}); y += 7; doc.setTextColor(50, 50, 50);
+            doc.text('Subtotal:', 130, y); doc.text((o.totals?.subtotal||0).toFixed(2) + ' ' + EURO, 185, y, {align:'right'}); y += 7;
+            if ((o.totals?.discount || 0) > 0) {
+                doc.setTextColor(234, 88, 12); doc.text('Descuento (' + (o.discount || 0) + '%):', 130, y); doc.text('-' + (o.totals.discount || 0).toFixed(2) + ' ' + EURO, 185, y, {align:'right'}); y += 7; doc.setTextColor(50, 50, 50);
             }
-            doc.text('Base:', 130, y); doc.text(o.totals.base.toFixed(2)+' €', 185, y, {align:'right'}); y += 7;
-            doc.text('IVA (21%):', 130, y); doc.text(o.totals.iva.toFixed(2)+' €', 185, y, {align:'right'}); y += 10;
+            doc.text('Base:', 130, y); doc.text((o.totals?.base||0).toFixed(2) + ' ' + EURO, 185, y, {align:'right'}); y += 7;
+            doc.text('IVA (21%):', 130, y); doc.text((o.totals?.iva||0).toFixed(2) + ' ' + EURO, 185, y, {align:'right'}); y += 10;
             doc.setFillColor(...color); doc.rect(130, y-5, 70, 12, 'F');
             doc.setTextColor(255, 255, 255); doc.setFontSize(12); doc.setFont(undefined, 'bold');
-            doc.text('TOTAL: ' + o.totals.total.toFixed(2)+' €', 165, y+3, {align:'right'});
+            doc.text('TOTAL: ' + (o.totals?.total||0).toFixed(2) + ' ' + EURO, 165, y+3, {align:'right'});
+            
+            if (o.insurance?.active) {
+                y += 18;
+                checkPageBreak(20);
+                doc.setTextColor(100, 100, 100);
+                doc.setFontSize(8);
+                doc.setFont(undefined, 'italic');
+                let insuranceNote = 'Reparaci' + O_ACUTE + 'n cubierta por seguro ' + o.insurance.company;
+                if (o.insurance.hasDeductible) {
+                    insuranceNote += '. Franquicia a cargo del cliente: ' + (o.insurance.deductibleAmount || 0).toFixed(2) + EURO;
+                }
+                doc.text(insuranceNote, 15, y);
+            }
         }
         if (o.sig?.length > 100) { 
             try { checkPageBreak(40); doc.addImage(o.sig, 'PNG', 120, y, 60, 30); doc.setTextColor(100, 100, 100); doc.setFontSize(9); doc.text('Firma del cliente', 135, y + 35); } catch(e){} 
@@ -1673,7 +2034,7 @@ class App {
         try {
             const doc = new jsPDF();
             this.generatePdfContent(doc, o, type);
-            doc.save(`${type}_${o.veh.plate}_${o.invoice}.pdf`);
+            doc.save(`${type}_${o.veh?.plate || 'orden'}_${o.invoice || ''}.pdf`);
         } catch (err) {
             console.error('Error PDF:', err);
             alert('Error al generar PDF: ' + err.message);
@@ -1683,7 +2044,13 @@ class App {
     showWhatsAppTemplates() {
         const o = this.orders.find(x => x.id === this.currentId);
         if (!o) return;
-        const vars = { nombre: o.cli.name || '', matricula: o.veh.plate || '', total: (o.totals?.total || 0).toFixed(2), trabajo: o.work || '' };
+        const vars = { 
+            nombre: o.cli?.name || '', 
+            matricula: o.veh?.plate || '', 
+            total: (o.totals?.total || 0).toFixed(2), 
+            trabajo: o.work || '',
+            seguro: o.insurance?.active ? o.insurance.company : ''
+        };
         const listEl = document.getElementById('wa-templates-list');
         
         const parts = [];
@@ -1719,7 +2086,7 @@ class App {
     sendWhatsAppWithText(text) {
         const o = this.orders.find(x => x.id === this.currentId);
         if (!o) return;
-        let p = (o.cli.phone || '').replace(/\D/g, '');
+        let p = (o.cli?.phone || '').replace(/\D/g, '');
         if (p.length === 9) p = '34' + p;
         if (!p) { alert('⚠️ Falta teléfono'); return; }
         window.open(`https://wa.me/${p}?text=${encodeURIComponent(text)}`, '_blank');
@@ -1751,7 +2118,7 @@ class App {
         document.getElementById('s-pending').innerText = pending.toFixed(0)+'€';
         document.getElementById('s-hours').innerText = (totalHoursMs / 3600000).toFixed(1)+'h';
         document.getElementById('s-count').innerText = list.length;
-        document.getElementById('sum-list').innerHTML = list.length > 0 ? list.map(o => `<div class="simple-item ${o.paid?'':'unpaid'}" onclick="app.togglePaid(${o.id})"><span>${o.invoice} ${o.cli.name} ${o.paid?'✅':'💳'}</span><b>${(o.totals?.total||0).toFixed(2)}€</b></div>`).join('') : '<p style="text-align:center; color:var(--text-muted); padding:20px">Sin facturas este mes</p>';
+        document.getElementById('sum-list').innerHTML = list.length > 0 ? list.map(o => `<div class="simple-item ${o.paid?'':'unpaid'}" onclick="app.togglePaid(${o.id})"><span>${o.invoice} ${o.cli?.name || ''} ${o.paid?'✅':'💳'}</span><b>${(o.totals?.total||0).toFixed(2)}€</b></div>`).join('') : '<p style="text-align:center; color:var(--text-muted); padding:20px">Sin facturas este mes</p>';
     }
 
     async togglePaid(id) {
@@ -1770,10 +2137,12 @@ class App {
         const m = document.getElementById('sum-month').value;
         if (!m) return;
         const list = this.orders.filter(o => o.createdAt?.startsWith(m));
-        let csv = 'Fecha,Factura,Cliente,NIF,Trabajo,Horas,Base,Descuento,IVA,Total,Margen,Pagado\n';
+        let csv = 'Fecha,Factura,Cliente,NIF,Trabajo,Horas,Base,Descuento,IVA,Total,Margen,Pagado,Seguro,Compañía\n';
         list.forEach(o => {
             const hours = ((o.timeLogs || []).reduce((sum, l) => sum + (l.durationMs || 0), 0) / 3600000).toFixed(2);
-            csv += `${o.createdAt.split('T')[0]},${o.invoice},"${o.cli.name}","${o.cli.nif}","${(o.work||'').replace(/"/g, '""').replace(/\n/g, ' ')}",${hours},${(o.totals?.base||0).toFixed(2)},${(o.totals?.discount||0).toFixed(2)},${(o.totals?.iva||0).toFixed(2)},${(o.totals?.total||0).toFixed(2)},${(o.totals?.profit||0).toFixed(2)},${o.paid?'Sí':'No'}\n`;
+            const hasInsurance = o.insurance?.active ? 'Sí' : 'No';
+            const insCompany = o.insurance?.active ? (o.insurance.company || '') : '';
+            csv += `${o.createdAt.split('T')[0]},${o.invoice},"${o.cli?.name || ''}","${o.cli?.nif || ''}","${(o.work||'').replace(/"/g, '""').replace(/\n/g, ' ')}",${hours},${(o.totals?.base||0).toFixed(2)},${(o.totals?.discount||0).toFixed(2)},${(o.totals?.iva||0).toFixed(2)},${(o.totals?.total||0).toFixed(2)},${(o.totals?.profit||0).toFixed(2)},${o.paid?'Sí':'No'},${hasInsurance},"${insCompany}"\n`;
         });
         const blob = new Blob(['\uFEFF' + csv], {type:'text/csv;charset=utf-8'});
         const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `resumen_${m}.csv`; a.click();
@@ -1791,7 +2160,7 @@ class App {
                 await new Promise(resolve => setTimeout(resolve, 10));
                 const doc = new jsPDF();
                 this.generatePdfContent(doc, list[i], 'zip');
-                zip.file(`${list[i].invoice}_${list[i].veh.plate.replace(/\s/g,'')}.pdf`, doc.output('blob'));
+                zip.file(`${list[i].invoice}_${(list[i].veh?.plate || 'orden').replace(/\s/g,'')}.pdf`, doc.output('blob'));
             }
             this.updateSync('syncing', 'Comprimiendo...');
             const zipBlob = await zip.generateAsync({type:'blob'});
@@ -1814,7 +2183,8 @@ class App {
         for (let i = 0; i < 12; i++) monthlyMap[i] = { amount: 0, count: 0 };
         list.forEach(o => {
             total += o.totals?.total || 0; profit += o.totals?.profit || 0;
-            clientsMap[o.cli.name] = (clientsMap[o.cli.name] || 0) + (o.totals?.total || 0);
+            const clientName = o.cli?.name || 'Sin nombre';
+            clientsMap[clientName] = (clientsMap[clientName] || 0) + (o.totals?.total || 0);
             (o.mats || []).forEach(m => { if (m.n) materialsMap[m.n] = (materialsMap[m.n] || 0) + (parseFloat(m.q) || 0); });
             const month = new Date(o.createdAt).getMonth();
             monthlyMap[month].amount += o.totals?.total || 0;
@@ -1961,7 +2331,7 @@ class App {
                 }).length;
             }
         }
-        const data = JSON.stringify({ orders: this.orders, settings: this.settings, invoiceCounters, date: new Date().toISOString(), version: '3.6' });
+        const data = JSON.stringify({ orders: this.orders, settings: this.settings, invoiceCounters, date: new Date().toISOString(), version: '4.0' });
         const blob = new Blob([data], {type:'application/json'});
         const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `backup_${new Date().toISOString().split('T')[0]}.json`; a.click();
         this.updateSync('synced', '✅ Copia descargada');

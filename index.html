@@ -63,7 +63,6 @@
         </div>
     </div>
 
-    <!-- 🎨 PANTALLA PRINCIPAL - ÚNICA CON LOGOUT -->
     <div id="screen-main" class="screen">
         <header class="main-header-premium">
             <div class="header-content">
@@ -130,7 +129,6 @@
         </div>
     </div>
 
-    <!-- ✅ FORMULARIO - SIN LOGOUT -->
     <div id="screen-form" class="screen">
         <header class="sub-header">
             <button class="btn-back" onclick="app.cancelForm()">← Volver</button>
@@ -176,6 +174,58 @@
                     </div>
                     <div class="form-group"><label>Provincia</label><input type="text" id="f-prov"></div>
                 </div>
+
+                <div class="card card-insurance">
+                    <div class="insurance-header">
+                        <h3>🛡️ Seguro</h3>
+                        <label class="insurance-toggle">
+                            <input type="checkbox" id="f-insurance-active" onchange="app.toggleInsuranceFields()">
+                            <span class="insurance-toggle-slider"></span>
+                            <span class="insurance-toggle-label">Reparación por seguro</span>
+                        </label>
+                    </div>
+                    <div id="insurance-fields" class="insurance-fields" style="display:none">
+                        <p class="hint-text">Completa los datos del seguro que cubre esta reparación.</p>
+                        <div class="form-group">
+                            <label>Compañía Aseguradora *</label>
+                            <input type="text" id="f-ins-company" placeholder="Ej: Mapfre, Mutua, AXA...">
+                        </div>
+                        <div class="row">
+                            <div class="col">
+                                <label>Número de Póliza *</label>
+                                <input type="text" id="f-ins-policy" placeholder="Ej: 123456789">
+                            </div>
+                            <div class="col">
+                                <label>Nº Siniestro</label>
+                                <input type="text" id="f-ins-claim" placeholder="Opcional">
+                            </div>
+                        </div>
+                        <div class="form-group">
+                            <label>Perito / Ajustador</label>
+                            <input type="text" id="f-ins-adjuster" placeholder="Nombre del perito">
+                        </div>
+                        <div class="form-group">
+                            <label>Teléfono del Perito</label>
+                            <input type="tel" id="f-ins-adjuster-phone" placeholder="Ej: 600123456">
+                        </div>
+                        <div class="insurance-deductible-section">
+                            <label class="chk-label insurance-deductible-toggle">
+                                <input type="checkbox" id="f-ins-has-deductible" onchange="app.toggleDeductibleAmount()">
+                                <span>🔹 Tiene franquicia</span>
+                            </label>
+                            <div id="deductible-amount-section" class="deductible-amount-section" style="display:none">
+                                <label>Importe de la Franquicia (€)</label>
+                                <input type="number" id="f-ins-deductible-amount" step="0.01" min="0" placeholder="Ej: 150.00">
+                                <p class="hint-text">Cantidad que paga el cliente. El resto lo cubre el seguro.</p>
+                            </div>
+                        </div>
+                        <div class="form-group">
+                            <label>Observaciones del Seguro</label>
+                            <textarea id="f-ins-notes" rows="2" placeholder="Notas adicionales sobre el seguro..."></textarea>
+                        </div>
+                    </div>
+                </div>
+
                 <div class="card">
                     <h3>🔧 Trabajo a Realizar</h3>
                     <div class="form-group">
@@ -212,7 +262,6 @@
         </div>
     </div>
 
-    <!-- ✅ DETALLE - SIN LOGOUT -->
     <div id="screen-detail" class="screen">
         <header class="sub-header-detail">
             <button class="btn-back-icon" onclick="app.nav('main')" title="Volver">←</button>
@@ -241,6 +290,19 @@
                     <span class="vehicle-icon">🚗</span>
                     <span class="vehicle-text" id="d-veh">Matrícula | Marca</span>
                 </div>
+
+                <div id="d-insurance-badge" class="insurance-badge-detail" style="display:none">
+                    <span class="insurance-badge-icon">🛡️</span>
+                    <div class="insurance-badge-info">
+                        <div class="insurance-badge-title">Reparación por Seguro</div>
+                        <div class="insurance-badge-company" id="d-ins-company">Compañía</div>
+                    </div>
+                </div>
+                
+                <button class="btn-history-vehicle" onclick="app.showHistModal()">
+                    <span>📜</span>
+                    <span>Ver historial del vehículo</span>
+                </button>
                 
                 <div class="detail-actions-grid">
                     <button id="btn-finish" class="action-btn action-primary" onclick="app.finishOrder()">
@@ -268,6 +330,43 @@
                         <span class="action-icon">⚡</span>
                         <span>Urgente</span>
                     </label>
+                </div>
+            </div>
+
+            <div id="d-insurance-card" class="card card-insurance-detail" style="display:none">
+                <div class="insurance-detail-header">
+                    <h3>🛡️ Información del Seguro</h3>
+                    <button class="btn-edit-insurance" onclick="app.editInsurance()">✎ Editar</button>
+                </div>
+                <div class="insurance-detail-grid">
+                    <div class="insurance-detail-item">
+                        <span class="insurance-detail-label">Compañía</span>
+                        <span class="insurance-detail-value" id="d-ins-detail-company">-</span>
+                    </div>
+                    <div class="insurance-detail-item">
+                        <span class="insurance-detail-label">Póliza</span>
+                        <span class="insurance-detail-value" id="d-ins-detail-policy">-</span>
+                    </div>
+                    <div class="insurance-detail-item">
+                        <span class="insurance-detail-label">Siniestro</span>
+                        <span class="insurance-detail-value" id="d-ins-detail-claim">-</span>
+                    </div>
+                    <div class="insurance-detail-item">
+                        <span class="insurance-detail-label">Perito</span>
+                        <span class="insurance-detail-value" id="d-ins-detail-adjuster">-</span>
+                    </div>
+                    <div class="insurance-detail-item">
+                        <span class="insurance-detail-label">Tel. Perito</span>
+                        <span class="insurance-detail-value" id="d-ins-detail-adjuster-phone">-</span>
+                    </div>
+                    <div class="insurance-detail-item">
+                        <span class="insurance-detail-label">Franquicia</span>
+                        <span class="insurance-detail-value" id="d-ins-detail-deductible">-</span>
+                    </div>
+                </div>
+                <div id="d-ins-detail-notes" class="insurance-detail-notes" style="display:none">
+                    <span class="insurance-detail-label">Observaciones</span>
+                    <p id="d-ins-detail-notes-text">-</p>
                 </div>
             </div>
             
@@ -370,7 +469,6 @@
         </div>
     </div>
 
-    <!-- ✅ RESUMEN - SIN LOGOUT -->
     <div id="screen-summary" class="screen">
         <header class="sub-header">
             <button class="btn-back" onclick="app.nav('main')">← Volver</button>
@@ -396,7 +494,6 @@
         </div>
     </div>
 
-    <!-- ✅ ANUAL - SIN LOGOUT -->
     <div id="screen-annual" class="screen">
         <header class="sub-header">
             <button class="btn-back" onclick="app.nav('main')">← Volver</button>
@@ -418,7 +515,6 @@
         </div>
     </div>
 
-    <!-- ✅ AJUSTES - SIN LOGOUT -->
     <div id="screen-settings" class="screen">
         <header class="sub-header">
             <button class="btn-back" onclick="app.nav('main')">← Volver</button>
@@ -455,7 +551,7 @@
             </div>
             <div class="card">
                 <h3>📱 Plantillas WhatsApp</h3>
-                <p class="hint-text">Variables: {nombre}, {matricula}, {total}, {trabajo}</p>
+                <p class="hint-text">Variables: {nombre}, {matricula}, {total}, {trabajo}, {seguro}</p>
                 <div id="set-templates-list" class="templates-list"></div>
                 <div class="cat-form">
                     <input type="text" id="new-tpl-name" placeholder="Nombre">
@@ -490,7 +586,7 @@
 
     <div id="modal-hist" class="modal" onclick="if(event.target===this)this.classList.remove('show')">
         <div class="modal-content">
-            <div class="modal-head"><h3>Historial del Vehículo</h3><button class="btn-close" onclick="document.getElementById('modal-hist').classList.remove('show')">×</button></div>
+            <div class="modal-head"><h3>📜 Historial del Vehículo</h3><button class="btn-close" onclick="document.getElementById('modal-hist').classList.remove('show')">×</button></div>
             <div id="hist-content" class="modal-body"></div>
         </div>
     </div>

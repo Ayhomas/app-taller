@@ -12,6 +12,7 @@
     --hist-border: #e5e7eb; --hist-text: #4b5563; --hist-muted: #9ca3af;
     --edit-bg: #f59e0b; --edit-dark: #d97706; --hours-bg: #6366f1;
     --dirty-bg: #fef3c7; --dirty-border: #f59e0b; --dirty-text: #92400e;
+    --insurance-bg: #eff6ff; --insurance-border: #3b82f6; --insurance-text: #1e40af;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -24,6 +25,7 @@
         --wa-template-bg: #334155; --bill-bg: #020617; --hist-border: #475569;
         --hist-text: #cbd5e1; --hist-muted: #94a3b8; --edit-bg: #d97706; --edit-dark: #b45309; --hours-bg: #4f46e5;
         --dirty-bg: #78350f; --dirty-border: #f59e0b; --dirty-text: #fef3c7;
+        --insurance-bg: #1e3a8a; --insurance-border: #60a5fa; --insurance-text: #dbeafe;
     }
     .main-header-premium { background: linear-gradient(135deg, #1e3a8a 0%, #312e81 100%); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4); }
     .sticky-footer-compact { background: rgba(30, 41, 59, 0.98); border-top: 1px solid var(--border); }
@@ -38,14 +40,17 @@
     .user-chip-divider { background: rgba(255, 255, 255, 0.2); }
     .user-logout-btn { color: rgba(255, 255, 255, 0.7); }
     .user-logout-btn:hover { background: rgba(239, 68, 68, 0.25); color: #fca5a5; }
+    .btn-history-vehicle { background: var(--surface-alt); color: var(--primary); border-color: var(--primary); }
+    .btn-history-vehicle:hover { background: var(--primary); color: white; }
+    /* ✅ MEJORA: Usar variable CSS en lugar de color hardcoded */
+    .insurance-toggle-slider { background: var(--border); }
+    .insurance-toggle-slider::before { background: white; }
+    .insurance-toggle input:checked + .insurance-toggle-slider { background: var(--insurance-border); }
+    .card-insurance-detail { background: var(--insurance-bg); border-color: var(--insurance-border); }
 }
 
 * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
 body { margin:0; background:var(--bg); color:var(--text); padding-bottom:20px; }
-
-/* ============================================ */
-/* HEADER PRINCIPAL PREMIUM */
-/* ============================================ */
 
 .main-header-premium {
     background: linear-gradient(135deg, #1e3a8a 0%, #3b82f6 50%, #2563eb 100%);
@@ -80,14 +85,7 @@ body { margin:0; background:var(--bg); color:var(--text); padding-bottom:20px; }
 }
 
 .header-content { position: relative; z-index: 2; }
-
-.header-top {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-bottom: 20px;
-}
-
+.header-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
 .brand { display: flex; align-items: center; gap: 12px; }
 
 .brand-icon {
@@ -104,17 +102,8 @@ body { margin:0; background:var(--bg); color:var(--text); padding-bottom:20px; }
 }
 
 .brand-text h1 { margin: 0; font-size: 22px; font-weight: 800; letter-spacing: -0.5px; }
+.brand-subtitle { margin: 2px 0 0; font-size: 12px; opacity: 0.8; font-weight: 500; letter-spacing: 0.5px; text-transform: uppercase; }
 
-.brand-subtitle {
-    margin: 2px 0 0;
-    font-size: 12px;
-    opacity: 0.8;
-    font-weight: 500;
-    letter-spacing: 0.5px;
-    text-transform: uppercase;
-}
-
-/* ✅ USER CHIP COMPACTO CON LOGOUT INTEGRADO */
 .user-chip-compact {
     display: flex;
     align-items: center;
@@ -144,22 +133,8 @@ body { margin:0; background:var(--bg); color:var(--text); padding-bottom:20px; }
     flex-shrink: 0;
 }
 
-.user-name {
-    font-size: 13px;
-    font-weight: 600;
-    max-width: 100px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    padding-right: 4px;
-}
-
-.user-chip-divider {
-    width: 1px;
-    height: 18px;
-    background: rgba(255, 255, 255, 0.3);
-    margin: 0 2px;
-}
+.user-name { font-size: 13px; font-weight: 600; max-width: 100px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 4px; }
+.user-chip-divider { width: 1px; height: 18px; background: rgba(255, 255, 255, 0.3); margin: 0 2px; }
 
 .user-logout-btn {
     width: 28px;
@@ -177,23 +152,11 @@ body { margin:0; background:var(--bg); color:var(--text); padding-bottom:20px; }
     flex-shrink: 0;
 }
 
-.user-logout-btn:hover {
-    background: rgba(239, 68, 68, 0.3);
-    color: white;
-    transform: scale(1.1);
-}
-
+.user-logout-btn:hover { background: rgba(239, 68, 68, 0.3); color: white; transform: scale(1.1); }
 .user-logout-btn:active { transform: scale(0.95); }
 .user-logout-btn svg { width: 14px; height: 14px; }
 
-/* ✅ MENÚ 3 COLUMNAS */
-.menu-buttons-premium {
-    display: grid;
-    gap: 8px;
-    position: relative;
-    z-index: 2;
-}
-
+.menu-buttons-premium { display: grid; gap: 8px; position: relative; z-index: 2; }
 .menu-buttons-premium.menu-3-cols { grid-template-columns: repeat(3, 1fr); }
 
 .btn-menu-premium {
@@ -214,18 +177,9 @@ body { margin:0; background:var(--bg); color:var(--text); padding-bottom:20px; }
     letter-spacing: 0.3px;
 }
 
-.btn-menu-premium:hover {
-    background: rgba(255, 255, 255, 0.2);
-    transform: translateY(-2px);
-    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.15);
-}
-
+.btn-menu-premium:hover { background: rgba(255, 255, 255, 0.2); transform: translateY(-2px); box-shadow: 0 6px 16px rgba(0, 0, 0, 0.15); }
 .btn-menu-premium:active { transform: translateY(0); }
 .btn-menu-icon { font-size: 18px; }
-
-/* ============================================ */
-/* HEADER DETALLE COMPACTO */
-/* ============================================ */
 
 .sub-header-detail {
     background: var(--surface);
@@ -265,10 +219,6 @@ body { margin:0; background:var(--bg); color:var(--text); padding-bottom:20px; }
 
 .pb-compact { padding-bottom: 90px; }
 
-/* ============================================ */
-/* DETAIL HERO CARD PREMIUM */
-/* ============================================ */
-
 .detail-hero-card {
     background: var(--surface);
     border-radius: 20px;
@@ -278,14 +228,7 @@ body { margin:0; background:var(--bg); color:var(--text); padding-bottom:20px; }
     margin-bottom: 16px;
 }
 
-.detail-hero-top {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    padding-bottom: 16px;
-    border-bottom: 1px solid var(--border);
-    margin-bottom: 14px;
-}
+.detail-hero-top { display: flex; align-items: center; gap: 14px; padding-bottom: 16px; border-bottom: 1px solid var(--border); margin-bottom: 14px; }
 
 .detail-avatar-large {
     width: 56px;
@@ -336,6 +279,64 @@ body { margin:0; background:var(--bg); color:var(--text); padding-bottom:20px; }
 .vehicle-icon { font-size: 16px; }
 .vehicle-text { font-family: 'SF Mono', 'Monaco', monospace; font-size: 13px; font-weight: 600; color: var(--text); letter-spacing: 0.5px; }
 
+.insurance-badge-detail {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    background: linear-gradient(135deg, var(--insurance-bg) 0%, rgba(59, 130, 246, 0.05) 100%);
+    border: 1px solid var(--insurance-border);
+    border-radius: 12px;
+    padding: 12px 14px;
+    margin-bottom: 14px;
+}
+
+.insurance-badge-icon { font-size: 24px; flex-shrink: 0; }
+
+.insurance-badge-info { flex: 1; min-width: 0; }
+
+.insurance-badge-title {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--insurance-text);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin-bottom: 2px;
+}
+
+.insurance-badge-company {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.btn-history-vehicle {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 10px 16px;
+    background: var(--primary-light);
+    border: 1px solid var(--primary);
+    border-radius: 10px;
+    color: var(--primary);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    margin-bottom: 14px;
+}
+
+.btn-history-vehicle:hover {
+    background: var(--primary);
+    color: white;
+    transform: translateY(-1px);
+    box-shadow: 0 4px 12px rgba(37, 99, 235, 0.2);
+}
+
 .detail-actions-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 
 .action-btn {
@@ -378,9 +379,224 @@ body { margin:0; background:var(--bg); color:var(--text); padding-bottom:20px; }
 .action-toggle:has(input:checked) .action-icon { animation: shake 0.4s ease; }
 @keyframes shake { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-10deg); } 75% { transform: rotate(10deg); } }
 
-/* ============================================ */
-/* FOOTER STICKY COMPACTO PREMIUM */
-/* ============================================ */
+.card-insurance-detail {
+    background: linear-gradient(135deg, var(--insurance-bg) 0%, rgba(59, 130, 246, 0.03) 100%);
+    border: 1px solid var(--insurance-border);
+    border-radius: 16px;
+    padding: 20px;
+    margin-bottom: 16px;
+    box-shadow: 0 2px 8px rgba(59, 130, 246, 0.08);
+}
+
+.card-insurance-detail h3 {
+    color: var(--insurance-text);
+    border-bottom-color: var(--insurance-border);
+}
+
+.insurance-detail-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 16px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--insurance-border);
+}
+
+.insurance-detail-header h3 {
+    margin: 0;
+    padding: 0;
+    border: none;
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--insurance-text);
+}
+
+.btn-edit-insurance {
+    background: var(--insurance-border);
+    color: white;
+    border: none;
+    padding: 6px 12px;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.btn-edit-insurance:hover {
+    background: var(--primary-dark);
+    transform: translateY(-1px);
+}
+
+.insurance-detail-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    margin-bottom: 12px;
+}
+
+.insurance-detail-item {
+    background: var(--surface);
+    padding: 10px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+}
+
+.insurance-detail-label {
+    display: block;
+    font-size: 10px;
+    font-weight: 700;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin-bottom: 4px;
+}
+
+.insurance-detail-value {
+    display: block;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+    word-break: break-word;
+}
+
+.insurance-detail-notes {
+    background: var(--surface);
+    padding: 12px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    margin-top: 8px;
+}
+
+.insurance-detail-notes p {
+    margin: 6px 0 0;
+    font-size: 13px;
+    color: var(--text-secondary);
+    line-height: 1.5;
+}
+
+.card-insurance {
+    background: var(--surface);
+    border: 2px solid var(--border);
+    transition: all 0.3s ease;
+}
+
+.card-insurance.active {
+    border-color: var(--insurance-border);
+    background: linear-gradient(135deg, var(--insurance-bg) 0%, var(--surface) 100%);
+}
+
+.card-insurance h3 {
+    color: var(--text);
+    border-bottom: none;
+    padding-bottom: 0;
+    margin-bottom: 0;
+}
+
+.card-insurance.active h3 {
+    color: var(--insurance-text);
+}
+
+.insurance-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 12px;
+}
+
+.insurance-toggle {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    cursor: pointer;
+    user-select: none;
+}
+
+.insurance-toggle input {
+    position: absolute;
+    opacity: 0;
+    width: 0;
+    height: 0;
+}
+
+.insurance-toggle-slider {
+    position: relative;
+    width: 44px;
+    height: 24px;
+    background: var(--border);
+    border-radius: 24px;
+    transition: all 0.3s ease;
+    flex-shrink: 0;
+}
+
+.insurance-toggle-slider::before {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 20px;
+    height: 20px;
+    background: white;
+    border-radius: 50%;
+    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+}
+
+.insurance-toggle input:checked + .insurance-toggle-slider {
+    background: var(--insurance-border);
+}
+
+.insurance-toggle input:checked + .insurance-toggle-slider::before {
+    transform: translateX(20px);
+}
+
+.insurance-toggle-label {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    transition: color 0.3s ease;
+}
+
+.insurance-toggle input:checked ~ .insurance-toggle-label {
+    color: var(--insurance-text);
+}
+
+.insurance-fields {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px dashed var(--border);
+    animation: slideDown 0.3s ease;
+}
+
+@keyframes slideDown {
+    from { opacity: 0; transform: translateY(-10px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+.insurance-deductible-section {
+    margin-top: 16px;
+    padding: 12px;
+    background: var(--surface-alt);
+    border-radius: 10px;
+    border: 1px solid var(--border);
+}
+
+.insurance-deductible-toggle {
+    margin-bottom: 0 !important;
+    text-transform: none !important;
+    letter-spacing: 0 !important;
+    font-size: 14px !important;
+    font-weight: 600 !important;
+    color: var(--text) !important;
+}
+
+.deductible-amount-section {
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px dashed var(--border);
+    animation: slideDown 0.3s ease;
+}
 
 .sticky-footer-compact {
     position: fixed;
@@ -446,10 +662,6 @@ body { margin:0; background:var(--bg); color:var(--text); padding-bottom:20px; }
 .footer-whatsapp { background: linear-gradient(135deg, #25D366 0%, #128C7E 100%); color: white; box-shadow: 0 2px 8px rgba(37, 211, 102, 0.25); }
 .footer-whatsapp:hover { box-shadow: 0 4px 12px rgba(37, 211, 102, 0.4); transform: translateY(-1px); }
 
-/* ============================================ */
-/* ESTILOS BASE */
-/* ============================================ */
-
 .sub-header { background:var(--surface); padding:15px 20px; display:flex; align-items:center; gap:15px; border-bottom:1px solid var(--border); position:sticky; top:0; z-index:90; color:var(--text); }
 .sub-header h2 { margin:0; font-size:18px; flex:1; color:var(--text); }
 .btn-back { background:none; border:none; font-size:16px; color:var(--primary); cursor:pointer; font-weight:600; }
@@ -486,17 +698,7 @@ body { margin:0; background:var(--bg); color:var(--text); padding-bottom:20px; }
     overflow: hidden;
 }
 
-.btn-float-premium::before {
-    content: '';
-    position: absolute;
-    top: 0;
-    left: -100%;
-    width: 100%;
-    height: 100%;
-    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.2), transparent);
-    transition: left 0.6s;
-}
-
+.btn-float-premium::before { content: ''; position: absolute; top: 0; left: -100%; width: 100%; height: 100%; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.2), transparent); transition: left 0.6s; }
 .btn-float-premium:hover { transform: translateY(-3px); box-shadow: 0 15px 35px rgba(37, 99, 235, 0.45); }
 .btn-float-premium:hover::before { left: 100%; }
 .btn-float-premium:active { transform: translateY(-1px); }
@@ -525,6 +727,7 @@ body { margin:0; background:var(--bg); color:var(--text); padding-bottom:20px; }
 .order-card-premium::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--primary); border-radius: 0 2px 2px 0; }
 .order-card-premium:hover { transform: translateY(-2px); box-shadow: 0 8px 20px rgba(0, 0, 0, 0.08); border-color: var(--primary); }
 .order-card-premium.urgent::before { background: var(--danger); }
+.order-card-premium.insurance::before { background: var(--insurance-border); }
 
 .order-card-top { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
 
@@ -545,6 +748,7 @@ body { margin:0; background:var(--bg); color:var(--text); padding-bottom:20px; }
 }
 
 .order-card-premium.urgent .order-avatar { background: linear-gradient(135deg, var(--danger-light), var(--danger)); box-shadow: 0 2px 8px rgba(239, 68, 68, 0.25); }
+.order-card-premium.insurance .order-avatar { background: linear-gradient(135deg, var(--insurance-bg), var(--insurance-border)); box-shadow: 0 2px 8px rgba(59, 130, 246, 0.25); }
 
 .order-main-info { flex: 1; min-width: 0; }
 .order-plate { font-family: 'SF Mono', 'Monaco', monospace; font-size: 15px; font-weight: 700; color: var(--text); letter-spacing: 0.5px; margin-bottom: 2px; }
@@ -552,6 +756,7 @@ body { margin:0; background:var(--bg); color:var(--text); padding-bottom:20px; }
 
 .order-meta { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
 .urgent-badge { background: var(--danger); color: white; padding: 2px 8px; border-radius: 10px; font-size: 11px; font-weight: 700; }
+.insurance-badge { background: var(--insurance-border); color: white; padding: 2px 8px; border-radius: 10px; font-size: 11px; font-weight: 700; }
 .order-time { font-size: 12px; color: var(--text-muted); font-weight: 600; font-variant-numeric: tabular-nums; }
 
 .order-card-bottom { padding-top: 12px; border-top: 1px solid var(--border); }
@@ -766,10 +971,6 @@ canvas { width:100%; height:150px; touch-action:none; background:white; display:
 .login-switch a { color: var(--primary); text-decoration: none; font-weight: 600; }
 .login-switch a:hover { text-decoration: underline; }
 
-/* ============================================ */
-/* SECCIÓN DE TIEMPOS PREMIUM */
-/* ============================================ */
-
 .card-time { background: var(--surface); border-radius: 16px; padding: 24px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04); border: 1px solid var(--border); margin-bottom: 20px; }
 .card-time h3 { margin: 0; font-size: 17px; font-weight: 700; color: var(--text); letter-spacing: -0.3px; border: none; padding: 0; }
 .card-time-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
@@ -839,11 +1040,7 @@ canvas { width:100%; height:150px; touch-action:none; background:white; display:
 
 .empty-periods { text-align: center; padding: 32px 20px; background: var(--surface-alt); border-radius: 12px; border: 2px dashed var(--border); margin-bottom: 20px; }
 
-@keyframes slideIn {
-    from { opacity: 0; transform: translateY(10px); }
-    to { opacity: 1; transform: translateY(0); }
-}
-
+@keyframes slideIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
 .order-card-premium, .simple-item-premium { animation: slideIn 0.3s ease-out backwards; }
 .orders-grid-premium > *:nth-child(1) { animation-delay: 0.05s; }
 .orders-grid-premium > *:nth-child(2) { animation-delay: 0.1s; }
@@ -869,4 +1066,6 @@ canvas { width:100%; height:150px; touch-action:none; background:white; display:
     .detail-actions-grid { grid-template-columns: repeat(2, 1fr); }
     .action-btn { padding: 8px 6px; font-size: 10px; }
     .user-name { max-width: 70px; font-size: 12px; }
+    .insurance-detail-grid { grid-template-columns: 1fr; }
+    .insurance-header { flex-direction: column; align-items: flex-start; gap: 10px; }
 }
