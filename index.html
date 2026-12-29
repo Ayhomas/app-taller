@@ -213,11 +213,11 @@
                 <h3>💰 Costes</h3>
                 <div class="form-group">
                     <label>Tarifa Hora (€)</label>
-                    <input type="number" id="d-rate" step="0.01" min="0" oninput="app.calcCosts()" onblur="app.autoSaveDetail()">
+                    <input type="number" id="d-rate" step="0.01" min="0" oninput="app.calcCosts()">
                 </div>
                 <div class="form-group">
                     <label>Descuento (%)</label>
-                    <input type="number" id="d-discount" step="0.01" min="0" max="100" value="0" oninput="app.calcCosts()" onblur="app.autoSaveDetail()" placeholder="0">
+                    <input type="number" id="d-discount" step="0.01" min="0" max="100" value="0" oninput="app.calcCosts()" placeholder="0">
                 </div>
                 <div class="catalog-search">
                     <input type="text" id="catalog-search" placeholder="🔍 Buscar en catálogo..." oninput="app.filterCatalog()">
