@@ -45,25 +45,21 @@ class App {
         this.ctxNew = null;
         this.runningTimer = null;
         this.MAX_PHOTOS = 5;
+        this.editingOrderId = null;
+        this.autoSaveTimeout = null;
     }
 
     async init() {
         try {
-            // 1. Cargar datos locales PRIMERO (rápido)
             this.loadFromLocalStorage();
-            console.log(`📦 ${this.orders.length} órdenes cargadas localmente`);
-            
-            // 2. Intentar cargar desde Firebase
             if (firebaseReady && db) {
                 try {
                     await this.loadFromFirebase();
                     this.setupRealtimeListeners();
                 } catch (err) {
-                    console.warn('⚠️ Firebase no disponible, modo local:', err.message);
+                    console.warn('⚠️ Firebase no disponible:', err.message);
                 }
             }
-            
-            // 3. Setup UI
             this.canvasNew = document.getElementById('sig-canvas-new');
             if (this.canvasNew) {
                 this.ctxNew = this.canvasNew.getContext('2d');
@@ -86,10 +82,8 @@ class App {
             
             this.checkRunningTimers();
             this.updateSync('synced', 'Listo ✓');
-            console.log('✅ App iniciada');
         } catch (err) {
             console.error('❌ Error init:', err);
-            this.updateSync('offline', 'Error al iniciar');
         }
     }
 
@@ -116,45 +110,28 @@ class App {
             return true;
         } catch (e) { 
             console.error('Error guardando:', e);
-            if (e.name === 'QuotaExceededError') {
-                alert('⚠️ Almacenamiento lleno. Haz copia de seguridad.');
-            }
+            if (e.name === 'QuotaExceededError') alert('⚠️ Almacenamiento lleno.');
             return false;
         }
     }
 
     async loadFromFirebase() {
         if (!firebaseReady || !db) return;
-        
         const snap = await db.collection('orders').get();
         const firebaseOrders = snap.docs.map(d => ({ id: parseInt(d.id), ...d.data() }));
-        
-        // ✅ MEJORA: Combinar Firebase con localStorage (no perder datos locales)
-        const localIds = new Set(this.orders.map(o => o.id));
         firebaseOrders.forEach(fo => {
             const idx = this.orders.findIndex(o => o.id === fo.id);
-            if (idx >= 0) {
-                // Firebase tiene prioridad (más reciente)
-                this.orders[idx] = fo;
-            } else {
-                // Nueva orden desde otro dispositivo
-                this.orders.push(fo);
-            }
+            if (idx >= 0) this.orders[idx] = fo;
+            else this.orders.push(fo);
         });
-        
         const sDoc = await db.collection('settings').doc('main').get();
-        if (sDoc.exists) {
-            this.settings = {...this.settings, ...sDoc.data()};
-        } else {
-            await this.saveSettingsToFirebase();
-        }
+        if (sDoc.exists) this.settings = {...this.settings, ...sDoc.data()};
+        else await this.saveSettingsToFirebase();
         this.saveToLocalStorage();
-        console.log(`✅ ${this.orders.length} órdenes sincronizadas`);
     }
 
     setupRealtimeListeners() {
         if (!firebaseReady || !db) return;
-        
         db.collection('orders').onSnapshot((snap) => {
             snap.docChanges().forEach(ch => {
                 const data = ch.doc.data();
@@ -202,11 +179,8 @@ class App {
         if (status === 'synced') setTimeout(() => el.classList.add('hidden'), 3000);
     }
 
-    // ✅ CORREGIDO: Siempre retorna un número válido
     async getNextInvoiceNumber() {
         const year = new Date().getFullYear();
-        
-        // Intentar Firebase primero
         if (firebaseReady && db) {
             try {
                 const counterRef = db.collection('counters').doc(`invoice_${year}`);
@@ -217,47 +191,33 @@ class App {
                     return current + 1;
                 });
                 return `FAC-${year}-${String(newNumber).padStart(3,'0')}`;
-            } catch (e) { 
-                console.warn('⚠️ Contador Firebase falló, usando local:', e.message);
-            }
+            } catch (e) { console.warn('⚠️ Contador Firebase falló:', e.message); }
         }
-        
-        // Fallback local SIEMPRE funciona
         const yearOrders = this.orders.filter(o => {
             if (!o.invoice) return false;
             const match = o.invoice.match(/FAC-(\d+)-\d+/);
             return match && parseInt(match[1]) === year;
         });
-        const count = yearOrders.length + 1;
-        return `FAC-${year}-${String(count).padStart(3,'0')}`;
+        return `FAC-${year}-${String(yearOrders.length + 1).padStart(3,'0')}`;
     }
 
-    // ✅ CORREGIDO: Guarda SIEMPRE localmente, Firebase es extra
     async saveOrderToFirebase(order) {
-        // 1. SIEMPRE guardar localmente primero
         this.saveToLocalStorage();
-        
-        // 2. Intentar Firebase
-        if (!firebaseReady || !db) {
-            console.log('ℹ️ Modo local (Firebase no disponible)');
-            return true;
-        }
-        
+        if (!firebaseReady || !db) return true;
         const data = { ...order };
         const id = data.id;
         delete data.id;
         data.lastModified = new Date().toISOString();
         data.modifiedBy = this.userId;
-        
         try {
             this.updateSync('syncing', 'Sincronizando...');
             await db.collection('orders').doc(id.toString()).set(data);
             this.updateSync('synced', '✓ Sincronizado');
             return true;
         } catch (e) {
-            console.error('❌ Error Firebase:', e.code, e.message);
+            console.error('❌ Error Firebase:', e.message);
             this.updateSync('offline', 'Guardado local');
-            return false; // Pero ya está guardado localmente
+            return false;
         }
     }
 
@@ -273,23 +233,54 @@ class App {
         }
     }
 
+    // ✅ CORREGIDO: Canvas con DPI correcto sin romper la firma
     setupSignature() {
         if (!this.canvasNew || !this.ctxNew) return;
         const canvas = this.canvasNew;
         const ctx = this.ctxNew;
+        
+        // ✅ CORRECCIÓN: Usar devicePixelRatio pero con tamaño razonable
+        const dpr = window.devicePixelRatio || 1;
+        const rect = canvas.getBoundingClientRect();
+        
+        // Limitar a máximo 2x para no hacer la firma gigante
+        const scale = Math.min(dpr, 2);
+        
+        canvas.width = rect.width * scale;
+        canvas.height = rect.height * scale;
+        ctx.scale(scale, scale);
+        
+        // Guardar el factor de escala para usarlo al exportar
+        this.signatureScale = scale;
+        
         let drawing = false;
-        ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.strokeStyle = '#000';
+        ctx.lineWidth = 2; 
+        ctx.lineCap = 'round'; 
+        ctx.strokeStyle = '#000';
+        
         const getPos = (e) => {
-            const rect = canvas.getBoundingClientRect();
-            const scaleX = canvas.width / rect.width;
-            const scaleY = canvas.height / rect.height;
+            const r = canvas.getBoundingClientRect();
             const cx = e.touches ? e.touches[0].clientX : e.clientX;
             const cy = e.touches ? e.touches[0].clientY : e.clientY;
-            return { x: (cx - rect.left) * scaleX, y: (cy - rect.top) * scaleY };
+            return { x: cx - r.left, y: cy - r.top };
         };
-        const start = (e) => { if (e.type === 'touchstart') e.preventDefault(); drawing = true; const {x,y} = getPos(e); ctx.beginPath(); ctx.moveTo(x, y); };
-        const draw = (e) => { if (!drawing) return; if (e.type === 'touchmove') e.preventDefault(); const {x,y} = getPos(e); ctx.lineTo(x, y); ctx.stroke(); };
+        
+        const start = (e) => { 
+            if (e.type === 'touchstart') e.preventDefault(); 
+            drawing = true; 
+            const {x,y} = getPos(e); 
+            ctx.beginPath(); 
+            ctx.moveTo(x, y); 
+        };
+        const draw = (e) => { 
+            if (!drawing) return; 
+            if (e.type === 'touchmove') e.preventDefault(); 
+            const {x,y} = getPos(e); 
+            ctx.lineTo(x, y); 
+            ctx.stroke(); 
+        };
         const end = () => { drawing = false; };
+        
         canvas.onmousedown = start;
         canvas.onmousemove = draw;
         canvas.onmouseup = end;
@@ -300,7 +291,46 @@ class App {
     }
 
     clearSig() {
-        if (this.ctxNew && this.canvasNew) this.ctxNew.clearRect(0, 0, this.canvasNew.width, this.canvasNew.height);
+        if (this.ctxNew && this.canvasNew) {
+            this.ctxNew.clearRect(0, 0, this.canvasNew.width, this.canvasNew.height);
+        }
+    }
+
+    loadSigToCanvas(dataUrl) {
+        if (!this.ctxNew || !this.canvasNew || !dataUrl) return;
+        const img = new Image();
+        img.onload = () => {
+            const canvas = this.canvasNew;
+            const ctx = this.ctxNew;
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            // ✅ CORRECCIÓN: Dibujar respetando el scale del canvas
+            const scale = this.signatureScale || 1;
+            const rect = canvas.getBoundingClientRect();
+            ctx.drawImage(img, 0, 0, rect.width, rect.height);
+        };
+        img.src = dataUrl;
+    }
+
+    // ✅ CORREGIDO: Exportar firma con tamaño razonable para Firebase
+    exportSignature() {
+        if (!this.canvasNew) return '';
+        try {
+            // Crear canvas temporal con tamaño fijo para no saturar Firebase
+            const tempCanvas = document.createElement('canvas');
+            tempCanvas.width = 400;
+            tempCanvas.height = 150;
+            const tempCtx = tempCanvas.getContext('2d');
+            
+            // Escalar la firma al tamaño estándar
+            tempCtx.drawImage(this.canvasNew, 0, 0, 400, 150);
+            
+            // Exportar con calidad reducida para ahorrar espacio
+            return tempCanvas.toDataURL('image/jpeg', 0.7);
+        } catch (e) {
+            console.error('Error exportando firma:', e);
+            return '';
+        }
     }
 
     validateNIF(input) {
@@ -339,11 +369,13 @@ class App {
         if (screen === 'annual') this.renderAnnual();
     }
 
+    // ✅ CORREGIDO: Empty states mejorados con distinción búsqueda/lista vacía
     renderList(filter = '') {
         const act = document.getElementById('list-active');
         const done = document.getElementById('list-done');
         if (!act || !done) return;
         act.innerHTML = ''; done.innerHTML = '';
+        
         const f = this.orders.filter(o => {
             if (!filter) return true;
             const search = filter.toLowerCase();
@@ -362,32 +394,134 @@ class App {
         const count = document.getElementById('count-active');
         if (count) count.innerText = this.orders.filter(o => o.status === 'active').length;
 
-        f.forEach(o => {
-            if (o.status === 'active') {
+        const activeOrders = f.filter(o => o.status === 'active');
+        const doneOrders = f.filter(o => o.status !== 'active');
+        const isSearching = filter.trim() !== '';
+
+        // ✅ CORRECCIÓN: Diferenciar "lista vacía" de "sin resultados de búsqueda"
+        if (activeOrders.length === 0) {
+            if (isSearching) {
+                act.innerHTML = `<div class="empty-state"><div class="empty-state-icon">🔍</div><div class="empty-state-text">Sin resultados</div><div class="empty-state-sub">Prueba con otro término</div></div>`;
+            } else {
+                act.innerHTML = `<div class="empty-state"><div class="empty-state-icon">📭</div><div class="empty-state-text">No hay órdenes activas</div><div class="empty-state-sub">Pulsa "Nueva Orden" para empezar</div></div>`;
+            }
+        } else {
+            activeOrders.forEach(o => {
                 const div = document.createElement('div');
                 div.className = 'order-card' + (o.urgent ? ' urgent' : '');
                 const workPreview = (o.work||'').substring(0,40);
                 div.innerHTML = `<h4>${o.veh.plate} ${o.urgent ? '⚡' : ''}</h4><p><strong>${o.cli.name}</strong> • ${workPreview}${workPreview.length >= 40 ? '...' : ''}</p>`;
                 div.onclick = () => this.openDetail(o.id);
                 act.appendChild(div);
+            });
+        }
+
+        if (doneOrders.length === 0) {
+            if (isSearching) {
+                done.innerHTML = `<div class="empty-state"><div class="empty-state-icon">🔍</div><div class="empty-state-text">Sin resultados</div></div>`;
             } else {
+                done.innerHTML = `<div class="empty-state"><div class="empty-state-icon">📂</div><div class="empty-state-text">El historial está vacío</div><div class="empty-state-sub">Las órdenes finalizadas aparecerán aquí</div></div>`;
+            }
+        } else {
+            doneOrders.forEach(o => {
                 const div = document.createElement('div');
                 div.className = 'simple-item' + (o.paid ? '' : ' unpaid') + (o.urgent ? ' urgent' : '');
                 const icon = o.paid ? '✅' : '💳';
                 div.innerHTML = `<span><strong>${o.veh.plate}</strong> ${o.cli.name} ${icon}</span> <span style="color:var(--success); font-weight:bold">${(o.totals?.total||0).toFixed(0)}€</span>`;
                 div.onclick = () => this.openDetail(o.id);
                 done.appendChild(div);
-            }
-        });
+            });
+        }
     }
 
     search() { this.renderList(document.getElementById('searchInput').value); }
 
+    cancelForm() {
+        if (this.editingOrderId) {
+            const orderId = this.editingOrderId;
+            this.editingOrderId = null;
+            this.openDetail(orderId);
+        } else {
+            this.nav('main');
+        }
+    }
+
+    filterCatalog() {
+        const search = document.getElementById('catalog-search').value.toLowerCase().trim();
+        const c = document.getElementById('cat-btns');
+        if (!c) return;
+        c.innerHTML = '';
+        const catalog = this.settings.catalog || [];
+        const filtered = search ? catalog.filter(item => item.n.toLowerCase().includes(search)) : catalog;
+        filtered.forEach(item => {
+            const b = document.createElement('div');
+            b.className = 'chip';
+            b.innerText = `${item.n} (${item.p}€)`;
+            b.onclick = () => this.addFromCat(item);
+            c.appendChild(b);
+        });
+        if (filtered.length === 0 && search) {
+            c.innerHTML = '<p style="color:var(--text-muted); font-size:12px; padding:8px">Sin resultados</p>';
+        }
+    }
+
+    editOrder() {
+        const o = this.orders.find(x => x.id === this.currentId);
+        if (!o) return;
+        
+        if (o.status === 'completed') {
+            alert('⚠️ No se puede editar una orden ya finalizada/facturada.\n\nSi necesitas modificarla, primero pulsa "🔄 Reabrir" para volver a estado activo.');
+            return;
+        }
+        
+        this.editingOrderId = o.id;
+        document.getElementById('form-title').innerText = `✏️ Editar ${o.invoice}`;
+        document.getElementById('form-submit-btn').innerText = '💾 Guardar Cambios';
+        document.getElementById('edit-banner').classList.add('show');
+        
+        document.getElementById('f-plate').value = o.veh.plate || '';
+        document.getElementById('f-brand').value = o.veh.brand || '';
+        document.getElementById('f-km').value = o.veh.km || '';
+        document.getElementById('f-name').value = o.cli.name || '';
+        document.getElementById('f-nif').value = o.cli.nif || '';
+        document.getElementById('f-phone').value = o.cli.phone || '';
+        document.getElementById('f-addr').value = o.cli.addr || '';
+        document.getElementById('f-city').value = o.cli.city || '';
+        document.getElementById('f-cp').value = o.cli.cp || '';
+        document.getElementById('f-prov').value = o.cli.prov || '';
+        document.getElementById('f-urgent').checked = o.urgent || false;
+        document.getElementById('f-work').value = o.work || '';
+        document.getElementById('f-notes').value = o.notes || '';
+        document.getElementById('f-safe').checked = o.safe !== false;
+        
+        this.tempPhotos = [...(o.photos || [])];
+        this.renderTempPhotos();
+        
+        if (o.sig) this.loadSigToCanvas(o.sig);
+        else this.clearSig();
+        
+        const hist = document.getElementById('hist-msg');
+        if (hist) hist.style.display = 'none';
+        const dup = document.getElementById('dup-msg');
+        if (dup) dup.style.display = 'none';
+        const nifErr = document.getElementById('nif-error');
+        if (nifErr) nifErr.style.display = 'none';
+        
+        this.nav('form');
+    }
+
     newOrder() {
+        this.editingOrderId = null;
+        document.getElementById('form-title').innerText = 'Nueva Reparación';
+        document.getElementById('form-submit-btn').innerText = 'Crear Orden';
+        document.getElementById('edit-banner').classList.remove('show');
+        
         const form = document.getElementById('form-new');
         if (form) form.reset();
         const hist = document.getElementById('hist-msg');
         if (hist) hist.style.display = 'none';
+        const dup = document.getElementById('dup-msg');
+        if (dup) dup.style.display = 'none';
         const photos = document.getElementById('photos-preview');
         if (photos) photos.innerHTML = '';
         const nifErr = document.getElementById('nif-error');
@@ -397,12 +531,9 @@ class App {
         this.nav('form');
     }
 
-    // ✅ CORREGIDO: Añade la orden al array local ANTES de guardar
     async saveNewOrder(e) {
         if (e) e.preventDefault();
-        
         try {
-            // Validar campos obligatorios
             const plate = document.getElementById('f-plate').value.trim();
             const brand = document.getElementById('f-brand').value.trim();
             const name = document.getElementById('f-name').value.trim();
@@ -415,97 +546,151 @@ class App {
                 return;
             }
             
+            if (this.editingOrderId) {
+                const o = this.orders.find(x => x.id === this.editingOrderId);
+                if (!o) {
+                    alert('❌ Orden no encontrada');
+                    this.editingOrderId = null;
+                    this.nav('main');
+                    return;
+                }
+                
+                const dupMsg = document.getElementById('dup-msg');
+                const existingActive = this.orders.find(x => 
+                    x.id !== o.id && 
+                    x.status === 'active' && 
+                    x.veh && x.veh.plate === plate.toUpperCase()
+                );
+                if (existingActive) {
+                    if (dupMsg) dupMsg.style.display = 'block';
+                    if (!confirm(`⚠️ Ya existe otra orden activa con la matrícula ${plate.toUpperCase()}.\n\n¿Continuar de todos modos?`)) {
+                        return;
+                    }
+                } else {
+                    if (dupMsg) dupMsg.style.display = 'none';
+                }
+                
+                o.veh = { plate: plate.toUpperCase(), brand: brand, km: document.getElementById('f-km').value || 0 };
+                o.cli = {
+                    name: name, nif: nif,
+                    addr: document.getElementById('f-addr').value,
+                    city: document.getElementById('f-city').value,
+                    prov: document.getElementById('f-prov').value,
+                    cp: document.getElementById('f-cp').value,
+                    phone: phone
+                };
+                o.urgent = document.getElementById('f-urgent').checked;
+                o.work = work;
+                o.notes = document.getElementById('f-notes').value;
+                o.photos = this.tempPhotos;
+                // ✅ CORRECCIÓN: Usar exportSignature() para tamaño controlado
+                o.sig = this.exportSignature();
+                o.safe = document.getElementById('f-safe').checked;
+                
+                this.saveToLocalStorage();
+                this.saveOrderToFirebase(o);
+                
+                const editedId = this.editingOrderId;
+                this.editingOrderId = null;
+                document.getElementById('edit-banner').classList.remove('show');
+                
+                this.updateSync('synced', '✅ Orden actualizada');
+                this.openDetail(editedId);
+                return;
+            }
+            
+            const existingActive = this.orders.find(x => 
+                x.status === 'active' && 
+                x.veh && x.veh.plate === plate.toUpperCase()
+            );
+            if (existingActive) {
+                const dupMsg = document.getElementById('dup-msg');
+                if (dupMsg) dupMsg.style.display = 'block';
+                if (!confirm(`⚠️ Ya existe una orden activa con la matrícula ${plate.toUpperCase()}.\n\n¿Continuar de todos modos?`)) {
+                    return;
+                }
+            }
+            
             const id = Date.now();
             const invoice = await this.getNextInvoiceNumber();
-            
             if (!invoice) {
                 alert('❌ Error generando número de factura');
                 return;
             }
             
             const order = {
-                id: id,
-                invoice: invoice,
-                createdAt: new Date().toISOString(),
-                status: 'active',
-                paid: false,
-                urgent: document.getElementById('f-urgent').checked,
-                veh: {
-                    plate: plate.toUpperCase(),
-                    brand: brand,
-                    km: document.getElementById('f-km').value || 0
-                },
+                id: id, invoice: invoice, createdAt: new Date().toISOString(),
+                status: 'active', paid: false, urgent: document.getElementById('f-urgent').checked,
+                veh: { plate: plate.toUpperCase(), brand: brand, km: document.getElementById('f-km').value || 0 },
                 cli: {
-                    name: name,
-                    nif: nif,
+                    name: name, nif: nif,
                     addr: document.getElementById('f-addr').value,
                     city: document.getElementById('f-city').value,
                     prov: document.getElementById('f-prov').value,
                     cp: document.getElementById('f-cp').value,
                     phone: phone
                 },
-                work: work,
-                notes: document.getElementById('f-notes').value,
-                photos: this.tempPhotos,
-                timeLogs: [],
-                rate: 0,
-                discount: 0,
-                mats: [],
+                work: work, notes: document.getElementById('f-notes').value,
+                photos: this.tempPhotos, timeLogs: [], rate: 0, discount: 0, mats: [],
                 totals: { labor:0, mat:0, subtotal:0, discount:0, base:0, iva:0, total:0, profit:0 },
-                sig: this.canvasNew ? this.canvasNew.toDataURL() : '',
+                // ✅ CORRECCIÓN: Usar exportSignature() para tamaño controlado
+                sig: this.exportSignature(),
                 safe: document.getElementById('f-safe').checked
             };
             
-            // ✅ CRÍTICO: Añadir al array local PRIMERO
             this.orders.push(order);
             this.saveToLocalStorage();
-            
-            // Luego intentar Firebase (no bloquea si falla)
             this.saveOrderToFirebase(order).catch(err => {
-                console.warn('⚠️ No se pudo sincronizar con Firebase:', err.message);
+                console.warn('⚠️ No se pudo sincronizar:', err.message);
             });
             
             this.updateSync('synced', '✅ Orden creada');
-            this.nav('main');
+            
+            this.currentId = id;
+            this.openDetail(id);
             
         } catch (err) {
-            console.error('❌ Error creando orden:', err);
-            alert('Error al crear la orden: ' + err.message);
+            console.error('❌ Error:', err);
+            alert('Error: ' + err.message);
         }
     }
 
     openDetail(id) {
         this.currentId = id;
         const o = this.orders.find(x => x.id === id);
-        if (!o) { 
-            alert('❌ Orden no encontrada'); 
-            this.nav('main'); 
-            return; 
-        }
+        if (!o) { alert('❌ Orden no encontrada'); this.nav('main'); return; }
 
         const el = (sel) => document.getElementById(sel);
         el('d-id').innerText = o.invoice;
-        el('d-veh').innerText = `${o.veh.plate} | ${o.veh.brand} (${o.veh.km||0}km)`;
+        
+        const kmText = (o.veh.km && o.veh.km > 0) ? `${o.veh.km}km` : '-';
+        el('d-veh').innerText = `${o.veh.plate} | ${o.veh.brand} (${kmText})`;
         el('d-loc').innerText = `${o.cli.city||''} ${o.cli.prov ? '('+o.cli.prov+')' : ''} ${o.cli.cp||''}`.trim() || 'Sin ubicación';
         el('d-cli').innerText = o.cli.name;
         el('d-phone').innerText = o.cli.phone || 'Sin teléfono';
         
         const btnFinish = el('btn-finish');
         const btnReopen = el('btn-reopen');
+        const btnEdit = el('btn-edit');
         const btnDelete = el('btn-delete');
+        const deleteBar = el('delete-bar');
         
         if (o.status === 'active') {
             btnFinish.style.display = 'block';
             btnReopen.style.display = 'none';
-            btnDelete.style.display = 'block';
+            btnEdit.style.display = 'block';
+            btnEdit.disabled = false;
+            btnEdit.textContent = '✏️ Editar';
+            deleteBar.style.display = 'flex';
             btnDelete.disabled = false;
             btnDelete.textContent = '🗑️ Eliminar Orden';
         } else {
             btnFinish.style.display = 'none';
             btnReopen.style.display = 'block';
-            btnDelete.style.display = 'block';
-            btnDelete.disabled = true;
-            btnDelete.textContent = '🔒 No se puede eliminar (finalizada)';
+            btnEdit.style.display = 'block';
+            btnEdit.disabled = true;
+            btnEdit.textContent = '🔒 Finalizada';
+            deleteBar.style.display = 'none';
         }
         
         el('d-urgent').checked = o.urgent || false;
@@ -717,7 +902,7 @@ class App {
     }
 
     async reopenOrder() {
-        if (!confirm('¿Reabrir esta orden?')) return;
+        if (!confirm('¿Reabrir esta orden?\n\nVolverá al estado activo y podrás editarla de nuevo.')) return;
         const o = this.orders.find(x => x.id === this.currentId);
         if (!o) return;
         o.status = 'active';
@@ -743,7 +928,6 @@ class App {
                 totals: { labor:0, mat:0, subtotal:0, discount:0, base:0, iva:0, total:0, profit:0 },
                 sig: '', safe: false
             };
-            // ✅ CRÍTICO: Añadir al array local PRIMERO
             this.orders.push(newOrder);
             this.saveToLocalStorage();
             this.saveOrderToFirebase(newOrder);
@@ -762,6 +946,7 @@ class App {
         o.urgent = document.getElementById('d-urgent').checked;
         this.saveToLocalStorage();
         this.saveOrderToFirebase(o);
+        this.updateSync('synced', o.urgent ? '⚡ Marcada urgente' : '✓ Urgencia quitada');
     }
 
     async deleteOrder() {
@@ -773,10 +958,8 @@ class App {
         if (!confirm(confirmText)) return;
         try {
             this.updateSync('syncing', 'Eliminando...');
-            // ✅ Eliminar localmente PRIMERO
             this.orders = this.orders.filter(x => x.id !== o.id);
             this.saveToLocalStorage();
-            // Luego Firebase
             if (firebaseReady && db) {
                 try { await db.collection('orders').doc(o.id.toString()).delete(); } 
                 catch(e) { console.warn('⚠️ No se pudo eliminar en Firebase:', e.message); }
@@ -793,35 +976,24 @@ class App {
         if (!confirm('¿Finalizar orden? Se habilitará la facturación.')) return;
         const o = this.orders.find(x => x.id === this.currentId);
         if (!o) return;
-        
         let stoppedTimer = false;
         if (o.runningSince) {
             const start = new Date(o.runningSince);
             const end = new Date();
-            const log = { 
-                id: Date.now(), 
-                start: start.toISOString(), 
-                end: end.toISOString(), 
-                durationMs: end - start, 
-                manual: false, 
-                note: 'Parado automáticamente al finalizar' 
-            };
+            const log = { id: Date.now(), start: start.toISOString(), end: end.toISOString(), durationMs: end - start, manual: false, note: 'Parado automáticamente al finalizar' };
             if (!o.timeLogs) o.timeLogs = [];
             o.timeLogs.push(log);
             delete o.runningSince;
             stoppedTimer = true;
         }
-        
         o.status = 'completed';
         this.saveToLocalStorage();
         this.saveOrderToFirebase(o);
-        
         if (stoppedTimer) {
             this.updateSync('synced', '✅ Orden finalizada (temporizador parado)');
         } else {
             this.updateSync('synced', '✅ Orden finalizada');
         }
-        
         this.openDetail(this.currentId);
     }
 
@@ -829,7 +1001,29 @@ class App {
         const o = this.orders.find(x => x.id === this.currentId);
         if (!o) return;
         if (o.status !== 'completed') { alert('⚠️ Finaliza la orden primero'); return; }
+        
+        const hasLabor = (o.totals?.labor || 0) > 0;
+        const hasMaterials = (o.mats && o.mats.length > 0 && o.totals?.mat > 0);
+        
+        if (!hasLabor && !hasMaterials) {
+            if (!confirm('⚠️ La orden no tiene tiempos ni materiales registrados.\n\n¿Generar factura con total 0€ de todos modos?')) {
+                return;
+            }
+        }
+        
         this.pdf('factura');
+    }
+
+    autoSaveDetail() {
+        if (this.autoSaveTimeout) clearTimeout(this.autoSaveTimeout);
+        this.autoSaveTimeout = setTimeout(() => {
+            const o = this.orders.find(x => x.id === this.currentId);
+            if (!o) return;
+            o.rate = parseFloat(document.getElementById('d-rate').value) || 0;
+            o.discount = parseFloat(document.getElementById('d-discount').value) || 0;
+            this.saveToLocalStorage();
+            this.saveOrderToFirebase(o);
+        }, 500);
     }
 
     calcCosts() {
@@ -877,13 +1071,20 @@ class App {
         const c = document.getElementById('cat-btns');
         if (!c) return;
         c.innerHTML = '';
-        (this.settings.catalog || []).forEach(item => {
+        const searchEl = document.getElementById('catalog-search');
+        const search = searchEl ? searchEl.value.toLowerCase().trim() : '';
+        const catalog = this.settings.catalog || [];
+        const filtered = search ? catalog.filter(item => item.n.toLowerCase().includes(search)) : catalog;
+        filtered.forEach(item => {
             const b = document.createElement('div');
             b.className = 'chip';
             b.innerText = `${item.n} (${item.p}€)`;
             b.onclick = () => this.addFromCat(item);
             c.appendChild(b);
         });
+        if (filtered.length === 0 && search) {
+            c.innerHTML = '<p style="color:var(--text-muted); font-size:12px; padding:8px">Sin resultados</p>';
+        }
     }
 
     addFromCat(item) {
@@ -1003,6 +1204,7 @@ class App {
     }
 
     checkHistory(plate) {
+        if (this.editingOrderId) return;
         plate = plate.toUpperCase().trim();
         if (!plate) return;
         const hist = this.orders.filter(o => o.veh && o.veh.plate === plate).sort((a,b) => b.id - a.id);
@@ -1026,6 +1228,10 @@ class App {
         content.innerHTML = hist.map(h => {
             const photosHtml = (h.photos && h.photos.length > 0) ? 
                 `<div class="hist-item-photos">${h.photos.slice(0,4).map(p => `<img src="${p}" onclick="app.showPhoto('${p.replace(/'/g, "\\'")}')">`).join('')}</div>` : '';
+            const totalMs = (h.timeLogs || []).reduce((sum, l) => sum + (l.durationMs || 0), 0);
+            const hours = Math.floor(totalMs / 3600000);
+            const mins = Math.round((totalMs % 3600000) / 60000);
+            const timesHtml = totalMs > 0 ? `<div class="hist-item-times">⏱️ ${hours}h ${String(mins).padStart(2,'0')}min trabajadas</div>` : '';
             return `
                 <div class="hist-item">
                     <div class="hist-item-header">
@@ -1033,6 +1239,7 @@ class App {
                         <span>${(h.totals?.total||0).toFixed(2)}€ ${h.paid?'✅':'💳'}</span>
                     </div>
                     <div class="hist-item-work">${h.work || 'Sin descripción'}</div>
+                    ${timesHtml}
                     ${h.notes ? `<div class="hist-item-notes">📝 ${h.notes}</div>` : ''}
                     ${photosHtml}
                 </div>
@@ -1041,6 +1248,7 @@ class App {
         document.getElementById('modal-hist').classList.add('show');
     }
 
+    // ✅ CORREGIDO: PDF con saltos de página robustos
     pdf(type) {
         const o = this.orders.find(x => x.id === this.currentId);
         if (!o) return;
@@ -1048,21 +1256,32 @@ class App {
             const doc = new jsPDF();
             const s = this.settings;
             const color = [37, 99, 235];
+            
+            // Cabecera
             doc.setFillColor(...color);
             doc.rect(0, 0, 210, 40, 'F');
             doc.setTextColor(255, 255, 255);
-            if (s.logo) { try { doc.addImage(s.logo, 'JPEG', 10, 5, 30, 30); } catch(e){} }
+            if (s.logo) { 
+                try { 
+                    const format = s.logo.startsWith('data:image/png') ? 'PNG' : 'JPEG';
+                    doc.addImage(s.logo, format, 10, 5, 30, 30); 
+                } catch(e) { console.warn('⚠️ Logo error:', e.message); }
+            }
             doc.setFontSize(20);
             doc.text(s.name || 'TALLER', 50, 20);
             doc.setFontSize(10);
             doc.text(`${s.addr || ''} | NIF: ${s.nif || ''}`, 50, 28);
             doc.text(`${s.phone || ''} | ${s.email || ''}`, 50, 34);
+            
+            // Título
             doc.setTextColor(50, 50, 50);
             doc.setFontSize(16);
             doc.text(type === 'factura' ? `FACTURA ${o.invoice}` : 'RESGUARDO DE ENTRADA', 105, 60, {align:'center'});
             doc.setFontSize(10);
             doc.setTextColor(100, 100, 100);
             doc.text(`Fecha: ${new Date().toLocaleDateString('es-ES')}`, 105, 66, {align:'center'});
+            
+            // Caja cliente/vehículo
             doc.setDrawColor(220, 220, 220);
             doc.setFillColor(248, 250, 252);
             doc.roundedRect(10, 75, 190, 45, 3, 3, 'FD');
@@ -1075,12 +1294,30 @@ class App {
             doc.text(`${o.cli.name} (${o.cli.nif})`, 15, 92);
             doc.text(`${o.cli.addr || ''}, ${o.cli.cp || ''} ${o.cli.city || ''}`, 15, 98);
             doc.text(`${o.veh.plate} | ${o.veh.brand}`, 110, 92);
-            doc.text(`Km: ${o.veh.km || 0}`, 110, 98);
+            const kmText = (o.veh.km && o.veh.km > 0) ? `Km: ${o.veh.km}` : 'Km: -';
+            doc.text(kmText, 110, 98);
+            
             let y = 130;
+            const PAGE_HEIGHT = 280;
+            const MARGIN_TOP = 20;
+            
+            // Función auxiliar para salto de página seguro
+            const checkPageBreak = (needed) => {
+                if (y + needed > PAGE_HEIGHT) {
+                    doc.addPage();
+                    y = MARGIN_TOP;
+                    return true;
+                }
+                return false;
+            };
+            
+            // Trabajo
             if (o.work && o.work.trim() !== '') {
-                doc.setFillColor(219, 234, 254);
                 const workLines = doc.splitTextToSize(o.work, 175);
-                const workHeight = Math.min(60, Math.max(18, workLines.length * 5 + 12));
+                const workHeight = Math.min(80, Math.max(18, workLines.length * 5 + 12));
+                checkPageBreak(workHeight + 10);
+                
+                doc.setFillColor(219, 234, 254);
                 doc.roundedRect(10, y, 190, workHeight, 3, 3, 'F');
                 doc.setTextColor(30, 64, 175);
                 doc.setFontSize(10);
@@ -1089,13 +1326,17 @@ class App {
                 doc.setFont(undefined, 'normal');
                 doc.setTextColor(30, 41, 59);
                 doc.setFontSize(9);
-                doc.text(workLines.slice(0, 8), 15, y + 14);
+                doc.text(workLines, 15, y + 14);
                 y += workHeight + 5;
             }
+            
+            // Observaciones
             if (o.notes && o.notes.trim() !== '') {
-                doc.setFillColor(254, 243, 199);
                 const notesLines = doc.splitTextToSize(o.notes, 175);
-                const notesHeight = Math.min(40, Math.max(18, notesLines.length * 5 + 12));
+                const notesHeight = Math.min(50, Math.max(18, notesLines.length * 5 + 12));
+                checkPageBreak(notesHeight + 10);
+                
+                doc.setFillColor(254, 243, 199);
                 doc.roundedRect(10, y, 190, notesHeight, 3, 3, 'F');
                 doc.setTextColor(146, 64, 14);
                 doc.setFontSize(10);
@@ -1104,11 +1345,17 @@ class App {
                 doc.setFont(undefined, 'normal');
                 doc.setTextColor(50, 50, 50);
                 doc.setFontSize(9);
-                doc.text(notesLines.slice(0, 5), 15, y + 14);
+                doc.text(notesLines, 15, y + 14);
                 y += notesHeight + 5;
             }
+            
             if (type === 'factura') {
+                // Desglose de tiempos
                 if (o.timeLogs && o.timeLogs.length > 0) {
+                    const headerHeight = 14;
+                    const linesHeight = o.timeLogs.length * 6 + 10;
+                    checkPageBreak(headerHeight + linesHeight + 10);
+                    
                     doc.setFillColor(240, 253, 244);
                     doc.roundedRect(10, y, 190, 10, 3, 3, 'F');
                     doc.setTextColor(22, 101, 52);
@@ -1119,9 +1366,10 @@ class App {
                     doc.setFont(undefined, 'normal');
                     doc.setFontSize(9);
                     doc.setTextColor(50, 50, 50);
+                    
                     let totalHours = 0;
                     o.timeLogs.forEach(log => {
-                        if (y > 260) { doc.addPage(); y = 20; }
+                        checkPageBreak(10);
                         const s = new Date(log.start);
                         const e = new Date(log.end);
                         const hours = log.durationMs / 3600000;
@@ -1135,10 +1383,14 @@ class App {
                         doc.text(`• ${dateStr}: ${startStr} - ${endStr} (${h}h ${m}min)${manualTag}`, 15, y);
                         y += 6;
                     });
+                    checkPageBreak(10);
                     doc.setFont(undefined, 'bold');
                     doc.text(`TOTAL: ${Math.floor(totalHours)}h ${Math.round((totalHours%1)*60)}min × ${o.rate}€/h = ${o.totals.labor.toFixed(2)}€`, 15, y);
                     y += 10;
                 }
+                
+                // Tabla conceptos
+                checkPageBreak(20);
                 doc.setFillColor(...color);
                 doc.rect(10, y, 190, 10, 'F');
                 doc.setTextColor(255, 255, 255);
@@ -1149,17 +1401,21 @@ class App {
                 doc.setFont(undefined, 'normal');
                 y += 15;
                 doc.setTextColor(50, 50, 50);
+                
                 if (o.totals.labor > 0) {
+                    checkPageBreak(10);
                     doc.text('Mano de Obra', 15, y);
                     doc.text(o.totals.labor.toFixed(2)+' €', 185, y, {align:'right'});
                     y += 10;
                 }
                 (o.mats || []).forEach(m => {
-                    if (y > 250) { doc.addPage(); y = 20; }
+                    checkPageBreak(10);
                     doc.text(`${m.n || 'Varios'} (${m.q}ud)`, 15, y);
                     doc.text((m.q*m.p).toFixed(2)+' €', 185, y, {align:'right'});
                     y += 10;
                 });
+                
+                checkPageBreak(40);
                 y += 5;
                 doc.line(130, y, 200, y);
                 y += 8;
@@ -1186,7 +1442,17 @@ class App {
                 doc.setFont(undefined, 'bold');
                 doc.text('TOTAL: ' + o.totals.total.toFixed(2)+' €', 165, y+3, {align:'right'});
             }
-            if (o.sig) { try { doc.addImage(o.sig, 'PNG', 120, 240, 60, 30); } catch(e){} }
+            
+            if (o.sig) { 
+                try { 
+                    checkPageBreak(40);
+                    doc.addImage(o.sig, 'PNG', 120, y, 60, 30); 
+                    doc.setTextColor(100, 100, 100);
+                    doc.setFontSize(9);
+                    doc.text('Firma del cliente', 135, y + 35);
+                } catch(e) { console.warn('⚠️ Firma error:', e.message); }
+            }
+            
             doc.save(`${type}_${o.veh.plate}_${o.invoice}.pdf`);
         } catch (err) {
             console.error('Error PDF:', err);
@@ -1235,19 +1501,23 @@ class App {
         const m = document.getElementById('sum-month').value;
         if (!m) return;
         const list = this.orders.filter(o => o.createdAt && o.createdAt.startsWith(m) && o.status === 'completed');
-        let t=0, b=0, i=0, profit=0, paid=0, pending=0;
+        let t=0, b=0, i=0, profit=0, paid=0, pending=0, totalHoursMs=0;
         list.forEach(o => {
             t += o.totals?.total || 0; b += o.totals?.base || 0; i += o.totals?.iva || 0;
             profit += o.totals?.profit || 0;
             if (o.paid) paid += o.totals?.total || 0;
             else pending += o.totals?.total || 0;
+            totalHoursMs += (o.timeLogs || []).reduce((sum, l) => sum + (l.durationMs || 0), 0);
         });
+        const totalHours = totalHoursMs / 3600000;
         document.getElementById('s-tot').innerText = t.toFixed(0)+'€';
         document.getElementById('s-base').innerText = b.toFixed(0)+'€';
         document.getElementById('s-iva').innerText = i.toFixed(0)+'€';
         document.getElementById('s-profit').innerText = profit.toFixed(0)+'€';
         document.getElementById('s-paid').innerText = paid.toFixed(0)+'€';
         document.getElementById('s-pending').innerText = pending.toFixed(0)+'€';
+        document.getElementById('s-hours').innerText = totalHours.toFixed(1)+'h';
+        document.getElementById('s-count').innerText = list.length;
         document.getElementById('sum-list').innerHTML = list.length > 0 ? list.map(o => {
             const icon = o.paid ? '✅' : '💳';
             return `<div class="simple-item ${o.paid?'':'unpaid'}" onclick="app.togglePaid(${o.id})">
@@ -1263,6 +1533,7 @@ class App {
         o.paid = !o.paid;
         this.saveToLocalStorage();
         this.saveOrderToFirebase(o);
+        this.updateSync('synced', o.paid ? '✅ Marcado como pagado' : '💳 Marcado como pendiente');
         this.renderSum();
     }
 
@@ -1290,16 +1561,13 @@ class App {
         this.updateSync('syncing', `Generando ${list.length} PDFs...`);
         try {
             const zip = new JSZip();
-            const originalId = this.currentId;
             for (const order of list) {
-                this.currentId = order.id;
                 const doc = new jsPDF();
                 this.generateFullPdf(doc, order);
                 const pdfBlob = doc.output('blob');
                 const fileName = `${order.invoice}_${order.veh.plate.replace(/\s/g,'')}.pdf`;
                 zip.file(fileName, pdfBlob);
             }
-            this.currentId = originalId;
             const zipBlob = await zip.generateAsync({type:'blob'});
             const a = document.createElement('a');
             a.href = URL.createObjectURL(zipBlob);
@@ -1319,7 +1587,12 @@ class App {
         doc.setFillColor(...color);
         doc.rect(0, 0, 210, 40, 'F');
         doc.setTextColor(255, 255, 255);
-        if (s.logo) { try { doc.addImage(s.logo, 'JPEG', 10, 5, 30, 30); } catch(e){} }
+        if (s.logo) { 
+            try { 
+                const format = s.logo.startsWith('data:image/png') ? 'PNG' : 'JPEG';
+                doc.addImage(s.logo, format, 10, 5, 30, 30); 
+            } catch(e){} 
+        }
         doc.setFontSize(20);
         doc.text(s.name || 'TALLER', 50, 20);
         doc.setFontSize(10);
@@ -1331,13 +1604,72 @@ class App {
         doc.setTextColor(100, 100, 100);
         doc.text(`Fecha: ${new Date(o.createdAt).toLocaleDateString('es-ES')}`, 105, 66, {align:'center'});
         doc.setFillColor(248, 250, 252);
-        doc.roundedRect(10, 75, 190, 35, 3, 3, 'F');
+        doc.roundedRect(10, 75, 190, 40, 3, 3, 'F');
         doc.setTextColor(50, 50, 50);
         doc.setFontSize(10);
         doc.text(`${o.cli.name} (${o.cli.nif})`, 15, 85);
         doc.text(`${o.cli.addr || ''}, ${o.cli.cp || ''} ${o.cli.city || ''}`, 15, 92);
         doc.text(`${o.veh.plate} | ${o.veh.brand}`, 15, 99);
-        let y = 120;
+        const kmText = (o.veh.km && o.veh.km > 0) ? `Km: ${o.veh.km}` : 'Km: -';
+        doc.text(kmText, 15, 106);
+        
+        let y = 125;
+        const PAGE_HEIGHT = 280;
+        const MARGIN_TOP = 20;
+        const checkPageBreak = (needed) => {
+            if (y + needed > PAGE_HEIGHT) {
+                doc.addPage();
+                y = MARGIN_TOP;
+            }
+        };
+        
+        if (o.work && o.work.trim() !== '') {
+            const workLines = doc.splitTextToSize(o.work, 175);
+            const workHeight = Math.min(60, Math.max(18, workLines.length * 5 + 12));
+            checkPageBreak(workHeight + 10);
+            doc.setFillColor(219, 234, 254);
+            doc.roundedRect(10, y, 190, workHeight, 3, 3, 'F');
+            doc.setTextColor(30, 64, 175);
+            doc.setFontSize(10);
+            doc.setFont(undefined, 'bold');
+            doc.text('TRABAJO:', 15, y + 7);
+            doc.setFont(undefined, 'normal');
+            doc.setTextColor(30, 41, 59);
+            doc.setFontSize(9);
+            doc.text(workLines, 15, y + 14);
+            y += workHeight + 5;
+        }
+        
+        if (o.timeLogs && o.timeLogs.length > 0) {
+            checkPageBreak(30);
+            doc.setFillColor(240, 253, 244);
+            doc.roundedRect(10, y, 190, 10, 3, 3, 'F');
+            doc.setTextColor(22, 101, 52);
+            doc.setFontSize(10);
+            doc.setFont(undefined, 'bold');
+            doc.text('DESGLOSE DE TIEMPOS', 15, y + 7);
+            y += 14;
+            doc.setFont(undefined, 'normal');
+            doc.setFontSize(9);
+            doc.setTextColor(50, 50, 50);
+            let totalHours = 0;
+            o.timeLogs.forEach(log => {
+                checkPageBreak(10);
+                const s = new Date(log.start);
+                const e = new Date(log.end);
+                const hours = log.durationMs / 3600000;
+                totalHours += hours;
+                const h = Math.floor(hours);
+                const m = Math.round((hours - h) * 60);
+                doc.text(`• ${s.toLocaleDateString('es-ES')} ${s.toLocaleTimeString('es-ES', {hour:'2-digit', minute:'2-digit'})}-${e.toLocaleTimeString('es-ES', {hour:'2-digit', minute:'2-digit'})} (${h}h${m}m)`, 15, y);
+                y += 6;
+            });
+            doc.setFont(undefined, 'bold');
+            doc.text(`TOTAL: ${Math.floor(totalHours)}h ${Math.round((totalHours%1)*60)}min × ${o.rate||0}€/h = ${(o.totals?.labor||0).toFixed(2)}€`, 15, y);
+            y += 10;
+        }
+        
+        checkPageBreak(20);
         doc.setFillColor(...color);
         doc.rect(10, y, 190, 10, 'F');
         doc.setTextColor(255, 255, 255);
@@ -1346,17 +1678,21 @@ class App {
         y += 15;
         doc.setTextColor(50, 50, 50);
         if (o.totals?.labor > 0) {
+            checkPageBreak(10);
             doc.text('Mano de Obra', 15, y);
             doc.text(o.totals.labor.toFixed(2)+' €', 185, y, {align:'right'});
             y += 10;
         }
         (o.mats || []).forEach(m => {
-            if (y > 250) { doc.addPage(); y = 20; }
+            checkPageBreak(10);
             doc.text(`${m.n || 'Varios'} (${m.q}ud)`, 15, y);
             doc.text((m.q*m.p).toFixed(2)+' €', 185, y, {align:'right'});
             y += 10;
         });
-        y += 10;
+        checkPageBreak(40);
+        y += 5;
+        doc.line(130, y, 200, y);
+        y += 8;
         doc.text('Base:', 130, y);
         doc.text((o.totals?.base||0).toFixed(2)+' €', 185, y, {align:'right'});
         y += 7;
@@ -1367,6 +1703,13 @@ class App {
         doc.rect(130, y-5, 70, 12, 'F');
         doc.setTextColor(255, 255, 255);
         doc.text('TOTAL: ' + (o.totals?.total||0).toFixed(2)+' €', 165, y+3, {align:'right'});
+        
+        if (o.sig) { 
+            try { 
+                checkPageBreak(40);
+                doc.addImage(o.sig, 'PNG', 120, y, 60, 30); 
+            } catch(e){} 
+        }
     }
 
     renderAnnual() {
@@ -1533,7 +1876,7 @@ class App {
     }
 
     async backup() {
-        const data = JSON.stringify({ orders: this.orders, settings: this.settings, date: new Date().toISOString(), version: '2.0' });
+        const data = JSON.stringify({ orders: this.orders, settings: this.settings, date: new Date().toISOString(), version: '2.2' });
         const blob = new Blob([data], {type:'application/json'});
         const a = document.createElement('a');
         a.href = URL.createObjectURL(blob);
@@ -1550,13 +1893,9 @@ class App {
             try {
                 const d = JSON.parse(e.target.result);
                 if (!d.orders || !Array.isArray(d.orders)) throw new Error('Formato inválido');
-                
-                // Restaurar localmente PRIMERO
                 this.orders = d.orders || [];
                 this.settings = d.settings || this.settings;
                 this.saveToLocalStorage();
-                
-                // Luego Firebase
                 if (firebaseReady && db) {
                     this.updateSync('syncing', 'Restaurando en la nube...');
                     try {
@@ -1575,7 +1914,6 @@ class App {
                         console.warn('⚠️ No se pudo restaurar en Firebase:', err.message);
                     }
                 }
-                
                 alert('✅ Copia restaurada');
                 location.reload();
             } catch (err) { 

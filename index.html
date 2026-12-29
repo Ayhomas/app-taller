@@ -21,7 +21,6 @@
         <span id="sync-text">Cargando...</span>
     </div>
 
-    <!-- PANTALLA INICIO -->
     <div id="screen-main" class="screen active">
         <header class="main-header">
             <h1>Taller Pro</h1>
@@ -49,13 +48,13 @@
         </div>
     </div>
 
-    <!-- PANTALLA FORMULARIO -->
     <div id="screen-form" class="screen">
         <header class="sub-header">
-            <button class="btn-back" onclick="app.nav('main')">← Volver</button>
-            <h2>Nueva Reparación</h2>
+            <button class="btn-back" onclick="app.cancelForm()">← Volver</button>
+            <h2 id="form-title">Nueva Reparación</h2>
         </header>
         <div class="content-wrapper pb-100">
+            <div id="edit-banner" class="edit-banner">✏️ Modo edición: estás modificando una orden existente</div>
             <form id="form-new" onsubmit="app.saveNewOrder(event)">
                 <div class="card">
                     <h3>🚗 Vehículo</h3>
@@ -63,6 +62,7 @@
                         <label>Matrícula *</label>
                         <input type="text" id="f-plate" class="input-plate" required style="text-transform:uppercase" onblur="app.checkHistory(this.value)" placeholder="Ej: 1234 ABC">
                         <div id="hist-msg" class="alert-ok" style="display:none">✅ Cliente habitual detectado</div>
+                        <div id="dup-msg" class="alert-error" style="display:none">⚠️ Ya existe una orden activa con esta matrícula</div>
                     </div>
                     <div class="row">
                         <div class="col"><label>Marca/Modelo *</label><input type="text" id="f-brand" required></div>
@@ -134,17 +134,16 @@
                         Acepto normas de seguridad
                     </label>
                     <div class="sig-container">
-                        <canvas id="sig-canvas-new" width="400" height="150"></canvas>
+                        <canvas id="sig-canvas-new"></canvas>
                         <button type="button" class="btn-clear" onclick="app.clearSig()">Borrar Firma</button>
                     </div>
                 </div>
                 
-                <button type="submit" class="btn-primary-lg">Crear Orden</button>
+                <button type="submit" class="btn-primary-lg" id="form-submit-btn">Crear Orden</button>
             </form>
         </div>
     </div>
 
-    <!-- PANTALLA DETALLE -->
     <div id="screen-detail" class="screen">
         <header class="sub-header">
             <button class="btn-back" onclick="app.nav('main')">← Volver</button>
@@ -157,9 +156,12 @@
                 <div class="action-bar">
                     <button id="btn-finish" class="btn-warning" onclick="app.finishOrder()">✅ Finalizar</button>
                     <button id="btn-reopen" class="btn-outline" onclick="app.reopenOrder()" style="display:none">🔄 Reabrir</button>
-                    <button id="btn-duplicate" class="btn-outline" onclick="app.duplicateOrder()">📋 Duplicar</button>
                 </div>
                 <div class="action-bar">
+                    <button id="btn-edit" class="btn-primary-edit" onclick="app.editOrder()">✏️ Editar</button>
+                    <button id="btn-duplicate" class="btn-outline" onclick="app.duplicateOrder()">📋 Duplicar</button>
+                </div>
+                <div class="action-bar" id="delete-bar">
                     <button id="btn-delete" class="btn-danger-full" onclick="app.deleteOrder()">🗑️ Eliminar</button>
                 </div>
                 <label class="chk-label" style="margin-top:10px">
@@ -211,11 +213,14 @@
                 <h3>💰 Costes</h3>
                 <div class="form-group">
                     <label>Tarifa Hora (€)</label>
-                    <input type="number" id="d-rate" step="0.01" min="0" oninput="app.calcCosts()">
+                    <input type="number" id="d-rate" step="0.01" min="0" oninput="app.calcCosts()" onblur="app.autoSaveDetail()">
                 </div>
                 <div class="form-group">
                     <label>Descuento (%)</label>
-                    <input type="number" id="d-discount" step="0.01" min="0" max="100" value="0" oninput="app.calcCosts()" placeholder="0">
+                    <input type="number" id="d-discount" step="0.01" min="0" max="100" value="0" oninput="app.calcCosts()" onblur="app.autoSaveDetail()" placeholder="0">
+                </div>
+                <div class="catalog-search">
+                    <input type="text" id="catalog-search" placeholder="🔍 Buscar en catálogo..." oninput="app.filterCatalog()">
                 </div>
                 <div class="catalog-chips" id="cat-btns"></div>
                 <div id="mat-list" class="mat-list"></div>
@@ -243,7 +248,6 @@
         </div>
     </div>
 
-    <!-- PANTALLA RESUMEN MENSUAL -->
     <div id="screen-summary" class="screen">
         <header class="sub-header">
             <button class="btn-back" onclick="app.nav('main')">← Volver</button>
@@ -258,6 +262,8 @@
                 <div class="stat-box success"><h4>Margen</h4><p id="s-profit">0€</p></div>
                 <div class="stat-box warning"><h4>Cobrado</h4><p id="s-paid">0€</p></div>
                 <div class="stat-box danger"><h4>Pendiente</h4><p id="s-pending">0€</p></div>
+                <div class="stat-box hours"><h4>⏱️ Horas</h4><p id="s-hours">0h</p></div>
+                <div class="stat-box"><h4>📋 Órdenes</h4><p id="s-count">0</p></div>
             </div>
             <div class="row-btns" style="margin-bottom:15px">
                 <button class="btn-secondary" onclick="app.csv()">📥 Excel</button>
@@ -267,7 +273,6 @@
         </div>
     </div>
 
-    <!-- PANTALLA RESUMEN ANUAL -->
     <div id="screen-annual" class="screen">
         <header class="sub-header">
             <button class="btn-back" onclick="app.nav('main')">← Volver</button>
@@ -298,7 +303,6 @@
         </div>
     </div>
 
-    <!-- PANTALLA AJUSTES -->
     <div id="screen-settings" class="screen">
         <header class="sub-header">
             <button class="btn-back" onclick="app.nav('main')">← Volver</button>
@@ -357,7 +361,6 @@
         </div>
     </div>
 
-    <!-- MODAL TIEMPO MANUAL -->
     <div id="modal-manual-time" class="modal" onclick="if(event.target===this)this.classList.remove('show')">
         <div class="modal-content">
             <div class="modal-head">
@@ -386,7 +389,6 @@
         </div>
     </div>
 
-    <!-- MODAL HISTORIAL -->
     <div id="modal-hist" class="modal" onclick="if(event.target===this)this.classList.remove('show')">
         <div class="modal-content">
             <div class="modal-head">
@@ -397,7 +399,6 @@
         </div>
     </div>
 
-    <!-- MODAL WHATSAPP -->
     <div id="modal-wa" class="modal" onclick="if(event.target===this)this.classList.remove('show')">
         <div class="modal-content">
             <div class="modal-head">
