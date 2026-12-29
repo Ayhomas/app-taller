@@ -65,8 +65,15 @@ class App {
             if (user) {
                 this.currentUser = user;
                 console.log('✅ Usuario autenticado:', user.email);
-                const emailDisplay = document.getElementById('user-email-display');
-                if (emailDisplay) emailDisplay.innerText = user.email;
+                
+                const userAvatar = document.getElementById('user-avatar');
+                const userEmailDisplay = document.getElementById('user-email-display');
+                if (userAvatar && userEmailDisplay) {
+                    const email = user.email || '';
+                    const initial = email.charAt(0).toUpperCase();
+                    userAvatar.textContent = initial;
+                    userEmailDisplay.textContent = email.split('@')[0];
+                }
                 
                 document.getElementById('screen-login').classList.remove('active');
                 document.getElementById('screen-main').classList.add('active');
@@ -616,32 +623,85 @@ class App {
             return b.id - a.id;
         });
 
-        const count = document.getElementById('count-active');
-        if (count) count.innerText = this.orders.filter(o => o.status === 'active').length;
+        const countBadge = document.getElementById('count-active-badge');
+        const activeCount = this.orders.filter(o => o.status === 'active').length;
+        if (countBadge) countBadge.innerText = activeCount;
 
         const activeOrders = f.filter(o => o.status === 'active');
         const doneOrders = f.filter(o => o.status !== 'active');
         const isSearching = filter.trim() !== '';
 
         if (activeOrders.length === 0) {
-            act.innerHTML = `<div class="empty-state"><div class="empty-state-icon">📭</div><div class="empty-state-text">${isSearching ? 'Sin resultados' : 'No hay órdenes activas'}</div></div>`;
+            act.innerHTML = `
+                <div class="empty-state-premium">
+                    <div class="empty-icon-wrapper">
+                        <div class="empty-icon">📋</div>
+                    </div>
+                    <h3 class="empty-title">${isSearching ? 'Sin resultados' : 'Sin órdenes activas'}</h3>
+                    <p class="empty-description">${isSearching ? 'Prueba con otro término de búsqueda' : 'Crea tu primera orden de reparación para empezar'}</p>
+                    ${!isSearching ? '<button class="empty-cta" onclick="app.newOrder()">+ Crear Orden</button>' : ''}
+                </div>
+            `;
         } else {
             activeOrders.forEach(o => {
                 const div = document.createElement('div');
-                div.className = 'order-card' + (o.urgent ? ' urgent' : '');
-                div.innerHTML = `<h4>${o.veh.plate} ${o.urgent ? '⚡' : ''}</h4><p><strong>${o.cli.name}</strong> • ${(o.work||'').substring(0,40)}${(o.work||'').length >= 40 ? '...' : ''}</p>`;
+                div.className = 'order-card-premium' + (o.urgent ? ' urgent' : '');
+                
+                const initials = (o.cli.name || '??').split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase();
+                const workPreview = (o.work || '').substring(0, 50);
+                const timeInfo = o.totalHoursDecimal ? `${o.totalHoursDecimal.toFixed(1)}h` : '0h';
+                
+                div.innerHTML = `
+                    <div class="order-card-top">
+                        <div class="order-avatar">${initials}</div>
+                        <div class="order-main-info">
+                            <div class="order-plate">${o.veh.plate}</div>
+                            <div class="order-client">${o.cli.name}</div>
+                        </div>
+                        <div class="order-meta">
+                            ${o.urgent ? '<span class="urgent-badge">⚡</span>' : ''}
+                            <span class="order-time">${timeInfo}</span>
+                        </div>
+                    </div>
+                    <div class="order-card-bottom">
+                        <p class="order-work-preview">${workPreview}${workPreview.length >= 50 ? '...' : ''}</p>
+                    </div>
+                `;
                 div.onclick = () => this.openDetail(o.id);
                 act.appendChild(div);
             });
         }
 
         if (doneOrders.length === 0) {
-            done.innerHTML = `<div class="empty-state"><div class="empty-state-icon">📂</div><div class="empty-state-text">${isSearching ? 'Sin resultados' : 'El historial está vacío'}</div></div>`;
+            done.innerHTML = `
+                <div class="empty-state-premium empty-state-compact">
+                    <div class="empty-icon-wrapper small">
+                        <div class="empty-icon">📂</div>
+                    </div>
+                    <h3 class="empty-title small">${isSearching ? 'Sin resultados' : 'Historial vacío'}</h3>
+                    <p class="empty-description small">${isSearching ? 'Prueba con otro término' : 'Las órdenes finalizadas aparecerán aquí'}</p>
+                </div>
+            `;
         } else {
             doneOrders.forEach(o => {
                 const div = document.createElement('div');
-                div.className = 'simple-item' + (o.paid ? '' : ' unpaid') + (o.urgent ? ' urgent' : '');
-                div.innerHTML = `<span><strong>${o.veh.plate}</strong> ${o.cli.name} ${o.paid ? '✅' : '💳'}</span> <span style="color:var(--success); font-weight:bold">${(o.totals?.total||0).toFixed(0)}€</span>`;
+                div.className = 'simple-item-premium' + (o.paid ? ' paid' : ' unpaid') + (o.urgent ? ' urgent' : '');
+                
+                const initials = (o.cli.name || '??').split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase();
+                
+                div.innerHTML = `
+                    <div class="simple-item-left">
+                        <div class="simple-avatar">${initials}</div>
+                        <div class="simple-info">
+                            <div class="simple-plate">${o.veh.plate}</div>
+                            <div class="simple-client">${o.cli.name}</div>
+                        </div>
+                    </div>
+                    <div class="simple-item-right">
+                        <div class="simple-amount">${(o.totals?.total||0).toFixed(0)}€</div>
+                        <div class="simple-status">${o.paid ? '<span class="status-paid">Pagado</span>' : '<span class="status-pending">Pendiente</span>'}</div>
+                    </div>
+                `;
                 div.onclick = () => this.openDetail(o.id);
                 done.appendChild(div);
             });
@@ -886,27 +946,58 @@ class App {
             }
 
             const el = (sel) => document.getElementById(sel);
-            if (el('d-id')) el('d-id').innerText = o.invoice;
             
-            const kmText = (o.veh.km && o.veh.km > 0) ? `${o.veh.km}km` : '-';
-            if (el('d-veh')) el('d-veh').innerText = `${o.veh.plate} | ${o.veh.brand} (${kmText})`;
-            if (el('d-loc')) el('d-loc').innerText = `${o.cli.city||''} ${o.cli.prov ? '('+o.cli.prov+')' : ''} ${o.cli.cp||''}`.trim() || 'Sin ubicación';
-            if (el('d-cli')) el('d-cli').innerText = o.cli.name;
-            if (el('d-phone')) el('d-phone').innerText = o.cli.phone || 'Sin teléfono';
+            if (el('d-invoice-header')) el('d-invoice-header').textContent = o.invoice;
+            if (el('d-plate-header')) el('d-plate-header').textContent = o.veh.plate;
             
-            const btnFinish = el('btn-finish'), btnReopen = el('btn-reopen'), btnEdit = el('btn-edit'), btnDelete = el('btn-delete'), deleteBar = el('delete-bar');
+            const avatarEl = el('d-avatar');
+            if (avatarEl) {
+                const initials = (o.cli.name || '??').split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase();
+                avatarEl.textContent = initials;
+            }
+            
+            if (el('d-cli')) el('d-cli').textContent = o.cli.name;
+            if (el('d-phone')) el('d-phone').textContent = '📞 ' + (o.cli.phone || 'Sin teléfono');
+            
+            const locationText = `${o.cli.city||''}${o.cli.prov ? ' ('+o.cli.prov+')' : ''}`.trim();
+            if (el('d-loc')) el('d-loc').textContent = locationText ? '📍 ' + locationText : '📍 Sin ubicación';
+            
+            const kmText = (o.veh.km && o.veh.km > 0) ? ` · ${o.veh.km}km` : '';
+            if (el('d-veh')) el('d-veh').textContent = `${o.veh.plate} | ${o.veh.brand}${kmText}`;
+            
+            const statusBadge = el('d-status-badge');
+            if (statusBadge) {
+                if (o.status === 'active') {
+                    statusBadge.innerHTML = '<span class="status-dot"></span><span class="status-text">Activa</span>';
+                    statusBadge.style.background = 'rgba(16, 185, 129, 0.1)';
+                    statusBadge.style.borderColor = 'rgba(16, 185, 129, 0.2)';
+                    const statusText = statusBadge.querySelector('.status-text');
+                    const statusDot = statusBadge.querySelector('.status-dot');
+                    if (statusText) statusText.style.color = 'var(--success)';
+                    if (statusDot) statusDot.style.background = 'var(--success)';
+                } else {
+                    statusBadge.innerHTML = '<span class="status-dot"></span><span class="status-text">Finalizada</span>';
+                    statusBadge.style.background = 'rgba(100, 116, 139, 0.1)';
+                    statusBadge.style.borderColor = 'rgba(100, 116, 139, 0.2)';
+                    const statusText = statusBadge.querySelector('.status-text');
+                    const statusDot = statusBadge.querySelector('.status-dot');
+                    if (statusText) statusText.style.color = 'var(--text-muted)';
+                    if (statusDot) statusDot.style.background = 'var(--text-muted)';
+                }
+            }
+            
+            const btnFinish = el('btn-finish'), btnReopen = el('btn-reopen'), btnEdit = el('btn-edit'), btnDelete = el('btn-delete');
             
             if (o.status === 'active') {
-                if (btnFinish) btnFinish.style.display = 'block';
+                if (btnFinish) btnFinish.style.display = 'flex';
                 if (btnReopen) btnReopen.style.display = 'none';
-                if (btnEdit) { btnEdit.style.display = 'block'; btnEdit.disabled = false; btnEdit.textContent = '✏️ Editar'; }
-                if (deleteBar) deleteBar.style.display = 'flex';
-                if (btnDelete) { btnDelete.disabled = false; btnDelete.textContent = '🗑️ Eliminar Orden'; }
+                if (btnEdit) { btnEdit.style.display = 'flex'; btnEdit.disabled = false; }
+                if (btnDelete) { btnDelete.style.display = 'flex'; btnDelete.disabled = false; }
             } else {
                 if (btnFinish) btnFinish.style.display = 'none';
-                if (btnReopen) btnReopen.style.display = 'block';
-                if (btnEdit) { btnEdit.style.display = 'block'; btnEdit.disabled = true; btnEdit.textContent = '🔒 Finalizada'; }
-                if (deleteBar) deleteBar.style.display = 'none';
+                if (btnReopen) btnReopen.style.display = 'flex';
+                if (btnEdit) { btnEdit.style.display = 'flex'; btnEdit.disabled = true; }
+                if (btnDelete) btnDelete.style.display = 'none';
             }
             
             if (el('d-urgent')) el('d-urgent').checked = o.urgent || false;
@@ -979,26 +1070,61 @@ class App {
     }
 
     updateRunningIndicator(o) {
-        const indicator = document.getElementById('running-indicator'), sinceEl = document.getElementById('running-since');
-        const btnStart = document.getElementById('btn-start'), btnStop = document.getElementById('btn-stop');
-        if (!indicator || !sinceEl) return;
-        if (this.runningTimer) { clearInterval(this.runningTimer); this.runningTimer = null; }
+        const indicator = document.getElementById('running-indicator');
+        const timeDisplay = document.getElementById('running-since');
+        const startedText = document.getElementById('running-started-text');
+        const btnStart = document.getElementById('btn-start');
+        const btnStop = document.getElementById('btn-stop');
+        const badge = document.getElementById('time-status-badge');
+        
+        if (!indicator) return;
+        
+        if (this.runningTimer) {
+            clearInterval(this.runningTimer);
+            this.runningTimer = null;
+        }
+        
         if (o && o.runningSince) {
             indicator.style.display = 'flex';
             if (btnStart) btnStart.style.display = 'none';
             if (btnStop) btnStop.style.display = 'flex';
+            if (badge) {
+                badge.textContent = 'En curso';
+                badge.style.background = 'rgba(16, 185, 129, 0.15)';
+                badge.style.color = '#10b981';
+                badge.style.borderColor = 'rgba(16, 185, 129, 0.3)';
+            }
+            
             const startDate = new Date(o.runningSince);
+            
             const updateDisplay = () => {
-                const now = new Date(), diffMs = now - startDate;
-                const hours = Math.floor(diffMs / 3600000), mins = Math.floor((diffMs % 3600000) / 60000), secs = Math.floor((diffMs % 60000) / 1000);
-                sinceEl.innerHTML = `Iniciado: ${startDate.toLocaleDateString('es-ES')} a las ${startDate.toLocaleTimeString('es-ES', {hour:'2-digit', minute:'2-digit'})}<br><strong style="font-size:16px">${String(hours).padStart(2,'0')}:${String(mins).padStart(2,'0')}:${String(secs).padStart(2,'0')}</strong>`;
+                const now = new Date();
+                const diffMs = now - startDate;
+                const hours = Math.floor(diffMs / 3600000);
+                const mins = Math.floor((diffMs % 3600000) / 60000);
+                const secs = Math.floor((diffMs % 60000) / 1000);
+                
+                if (timeDisplay) {
+                    timeDisplay.textContent = `${String(hours).padStart(2,'0')}:${String(mins).padStart(2,'0')}:${String(secs).padStart(2,'0')}`;
+                }
+                
+                if (startedText) {
+                    startedText.textContent = `Iniciado: ${startDate.toLocaleDateString('es-ES')} a las ${startDate.toLocaleTimeString('es-ES', {hour:'2-digit', minute:'2-digit'})}`;
+                }
             };
+            
             updateDisplay();
             this.runningTimer = setInterval(updateDisplay, 1000);
         } else {
             indicator.style.display = 'none';
             if (btnStart) btnStart.style.display = 'flex';
             if (btnStop) btnStop.style.display = 'none';
+            if (badge) {
+                badge.textContent = 'Listo';
+                badge.style.background = 'var(--surface-alt)';
+                badge.style.color = 'var(--text-light)';
+                badge.style.borderColor = 'var(--border)';
+            }
         }
     }
 
@@ -1066,36 +1192,60 @@ class App {
         if (!c) return;
         c.innerHTML = '';
         let totalMs = 0;
+        
         const sortedLogs = [...(logs || [])].sort((a,b) => {
             const diff = new Date(b.start) - new Date(a.start);
             return diff === 0 ? b.id - a.id : diff;
         });
+        
         if (sortedLogs.length === 0) {
-            c.innerHTML = '<p style="text-align:center; color:var(--text-muted); padding:20px; font-size:13px">No hay periodos registrados</p>';
-        }
-        sortedLogs.forEach(log => {
-            totalMs += log.durationMs;
-            const start = new Date(log.start), end = new Date(log.end);
-            const hours = Math.floor(log.durationMs / 3600000), mins = Math.round((log.durationMs % 3600000) / 60000);
-            const div = document.createElement('div');
-            div.className = 'log-item-extended' + (log.manual ? ' manual' : '');
-            div.innerHTML = `
-                <button class="log-delete" onclick="app.deleteTimeLog(${log.id})" title="Eliminar">×</button>
-                <div class="log-header">
-                    <span class="log-date">${start.toLocaleDateString('es-ES', {weekday:'short', day:'numeric', month:'short'})}</span>
-                    <span class="log-duration">+${hours}h ${String(mins).padStart(2,'0')}m</span>
+            c.innerHTML = `
+                <div class="empty-periods">
+                    <div style="font-size: 32px; margin-bottom: 8px; opacity: 0.5;">⏱️</div>
+                    <div style="color: var(--text-muted); font-size: 13px; font-weight: 500;">
+                        Aún no hay periodos registrados
+                    </div>
+                    <div style="color: var(--text-muted); font-size: 12px; margin-top: 4px; opacity: 0.7;">
+                        Pulsa "Iniciar" para comenzar a trabajar
+                    </div>
                 </div>
-                <div class="log-times">
-                    <span>🕐 ${start.toLocaleTimeString('es-ES', {hour:'2-digit', minute:'2-digit'})}</span>
-                    <span>→</span>
-                    <span>🕐 ${end.toLocaleTimeString('es-ES', {hour:'2-digit', minute:'2-digit'})}</span>
-                </div>
-                ${log.note ? `<div class="log-note">📝 ${log.note}</div>` : ''}
             `;
-            c.appendChild(div);
-        });
-        const totalHours = Math.floor(totalMs / 3600000), totalMins = Math.round((totalMs % 3600000) / 60000);
+        } else {
+            sortedLogs.forEach(log => {
+                totalMs += log.durationMs;
+                const start = new Date(log.start);
+                const end = new Date(log.end);
+                const hours = Math.floor(log.durationMs / 3600000);
+                const mins = Math.round((log.durationMs % 3600000) / 60000);
+                
+                const div = document.createElement('div');
+                div.className = 'log-item-premium' + (log.manual ? ' manual' : '');
+                
+                const manualBadge = log.manual ? '<span class="log-item-manual-badge">✎ Manual</span>' : '';
+                
+                div.innerHTML = `
+                    <button class="log-delete-premium" onclick="app.deleteTimeLog(${log.id})" title="Eliminar periodo">×</button>
+                    <div class="log-item-header-premium">
+                        <span class="log-item-date">${start.toLocaleDateString('es-ES', {weekday:'short', day:'numeric', month:'short'})}</span>
+                        ${manualBadge}
+                    </div>
+                    <div class="log-item-times">
+                        <span class="time-icon">🕐</span>
+                        <span>${start.toLocaleTimeString('es-ES', {hour:'2-digit', minute:'2-digit'})}</span>
+                        <span class="time-separator">→</span>
+                        <span>${end.toLocaleTimeString('es-ES', {hour:'2-digit', minute:'2-digit'})}</span>
+                    </div>
+                    <div class="log-item-duration">+${hours}h ${String(mins).padStart(2,'0')}m</div>
+                    ${log.note ? `<div class="log-item-note">${log.note}</div>` : ''}
+                `;
+                c.appendChild(div);
+            });
+        }
+        
+        const totalHours = Math.floor(totalMs / 3600000);
+        const totalMins = Math.round((totalMs % 3600000) / 60000);
         document.getElementById('total-hours-display').innerText = `${totalHours}h ${String(totalMins).padStart(2,'0')}m`;
+        
         const o = this.orders.find(x => x.id === this.currentId);
         if (o) o.totalHoursDecimal = totalMs / 3600000;
     }
@@ -1272,7 +1422,6 @@ class App {
         if (!input.files || !input.files[0]) return;
         if (this.tempPhotos.length >= this.MAX_PHOTOS) { alert(`⚠️ Máximo ${this.MAX_PHOTOS} fotos`); input.value = ''; return; }
         try {
-            // ✅ FIX #3: Quitar async innecesario
             const compressed = await this.compressImageWithExif(input.files[0], 500, 0.4);
             this.tempPhotos.push(compressed);
             this.renderTempPhotos();
@@ -1280,7 +1429,6 @@ class App {
         input.value = '';
     }
 
-    // ✅ FIX #3: Quitar async innecesario del callback
     compressImageWithExif(file, maxW, quality) {
         return new Promise((resolve, reject) => {
             if (file.size > 10 * 1024 * 1024) { reject(new Error('Imagen muy grande')); return; }
@@ -1532,7 +1680,6 @@ class App {
         }
     }
 
-    // ✅ FIX #1: Usar concatenación en lugar de template literal para evitar interpolación accidental
     showWhatsAppTemplates() {
         const o = this.orders.find(x => x.id === this.currentId);
         if (!o) return;
@@ -1544,13 +1691,12 @@ class App {
             let text = tpl.text;
             Object.keys(vars).forEach(key => { text = text.replace(new RegExp(`\\{${key}\\}`, 'g'), vars[key]); });
             
-            // ✅ FIX #1: Escapar también ${ para evitar interpolación
             const safeText = text
                 .replace(/\\/g, '\\\\')
                 .replace(/'/g, "\\'")
                 .replace(/"/g, '&quot;')
                 .replace(/\n/g, '\\n')
-                .replace(/\$/g, '\\$'); // ✅ FIX #1: escapar $
+                .replace(/\$/g, '\\$');
             
             parts.push('<div class="template-item">');
             parts.push('<strong>' + this.escapeHtml(tpl.name) + '</strong>');
@@ -1658,10 +1804,9 @@ class App {
         }
     }
 
-    // ✅ FIX #2: startsWith(String(year)) explícito
     renderAnnual() {
         const year = parseInt(document.getElementById('annual-year').value) || new Date().getFullYear();
-        const yearStr = String(year); // ✅ FIX #2: convertir a string explícitamente
+        const yearStr = String(year);
         const list = this.orders.filter(o => o.createdAt?.startsWith(yearStr) && o.status === 'completed');
         let total=0, profit=0, totalHours=0;
         const clientsMap = {}, materialsMap = {}, monthlyMap = {};
@@ -1816,7 +1961,7 @@ class App {
                 }).length;
             }
         }
-        const data = JSON.stringify({ orders: this.orders, settings: this.settings, invoiceCounters, date: new Date().toISOString(), version: '3.2' });
+        const data = JSON.stringify({ orders: this.orders, settings: this.settings, invoiceCounters, date: new Date().toISOString(), version: '3.6' });
         const blob = new Blob([data], {type:'application/json'});
         const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `backup_${new Date().toISOString().split('T')[0]}.json`; a.click();
         this.updateSync('synced', '✅ Copia descargada');

@@ -26,8 +26,11 @@
     <div id="screen-login" class="screen active">
         <div class="login-container">
             <div class="login-card">
-                <h1>🔧 Taller Pro</h1>
-                <p>Gestión profesional de reparaciones</p>
+                <div class="login-brand">
+                    <div class="login-brand-icon">🔧</div>
+                    <h1>Taller Pro</h1>
+                    <p>Gestión profesional de reparaciones</p>
+                </div>
                 
                 <div id="login-form">
                     <div class="form-group">
@@ -60,28 +63,66 @@
         </div>
     </div>
 
+    <!-- 🎨 HEADER PRINCIPAL SIN DATOS SENSIBLES -->
     <div id="screen-main" class="screen">
-        <header class="main-header">
-            <h1>Taller Pro</h1>
-            <p id="user-email-display" style="font-size:14px; opacity:0.8; margin-bottom:15px;">usuario@email.com</p>
-            <div class="menu-buttons">
-                <button class="btn-menu" onclick="app.nav('summary')">📊 Resumen</button>
-                <button class="btn-menu" onclick="app.nav('annual')">📅 Anual</button>
-                <button class="btn-menu" onclick="app.nav('settings')">⚙️ Ajustes</button>
-                <button class="btn-menu btn-logout-menu" onclick="app.logout()">🚪 Salir</button>
+        <header class="main-header-premium">
+            <div class="header-content">
+                <div class="header-top">
+                    <div class="brand">
+                        <div class="brand-icon">🔧</div>
+                        <div class="brand-text">
+                            <h1>Taller Pro</h1>
+                            <p class="brand-subtitle">Gestión profesional</p>
+                        </div>
+                    </div>
+                    <div class="user-chip">
+                        <div class="user-avatar" id="user-avatar">U</div>
+                        <span class="user-name" id="user-email-display">usuario</span>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="menu-buttons-premium">
+                <button class="btn-menu-premium" onclick="app.nav('summary')">
+                    <span class="btn-menu-icon">📊</span>
+                    <span>Resumen</span>
+                </button>
+                <button class="btn-menu-premium" onclick="app.nav('annual')">
+                    <span class="btn-menu-icon">📅</span>
+                    <span>Anual</span>
+                </button>
+                <button class="btn-menu-premium" onclick="app.nav('settings')">
+                    <span class="btn-menu-icon">⚙️</span>
+                    <span>Ajustes</span>
+                </button>
+                <button class="btn-menu-premium btn-logout-menu" onclick="app.logout()">
+                    <span class="btn-menu-icon">🚪</span>
+                    <span>Salir</span>
+                </button>
             </div>
         </header>
         
         <div class="content-wrapper">
-            <div class="search-box">
-                <span>🔍</span>
-                <input type="text" id="searchInput" placeholder="Buscar matrícula, cliente, factura o trabajo..." oninput="app.search()">
+            <div class="search-box-premium">
+                <span class="search-icon">🔍</span>
+                <input type="text" id="searchInput" placeholder="Buscar matrícula, cliente, factura..." oninput="app.search()">
             </div>
-            <button class="btn-float" onclick="app.newOrder()">➕ Nueva Orden de Reparación</button>
-            <h2 class="section-title">Órdenes Activas <span id="count-active" class="badge">0</span></h2>
-            <div id="list-active" class="orders-grid"></div>
-            <h2 class="section-title">Historial (Finalizadas)</h2>
-            <div id="list-done" class="orders-list-simple"></div>
+
+            <button class="btn-float-premium" onclick="app.newOrder()">
+                <span class="btn-float-icon">+</span>
+                <span class="btn-float-text">Nueva Orden</span>
+            </button>
+            
+            <div class="section-header">
+                <h2 class="section-title-premium">Órdenes Activas</h2>
+                <span class="section-badge" id="count-active-badge">0</span>
+            </div>
+            <div id="list-active" class="orders-grid-premium"></div>
+            
+            <div class="section-header">
+                <h2 class="section-title-premium">Historial</h2>
+            </div>
+            <div id="list-done" class="orders-list-premium"></div>
         </div>
     </div>
 
@@ -168,28 +209,64 @@
     </div>
 
     <div id="screen-detail" class="screen">
-        <header class="sub-header">
-            <button class="btn-back" onclick="app.nav('main')">← Volver</button>
-            <h2>Orden <span id="d-id"></span></h2>
+        <header class="sub-header-detail">
+            <button class="btn-back-icon" onclick="app.nav('main')" title="Volver">←</button>
+            <div class="detail-header-info">
+                <div class="detail-invoice" id="d-invoice-header">FAC-2026-001</div>
+                <div class="detail-plate" id="d-plate-header">0000 AAA</div>
+            </div>
             <button class="btn-logout-small" onclick="app.logout()" title="Cerrar sesión">🚪</button>
         </header>
-        <div class="content-wrapper pb-100">
-            <div class="card info-card">
-                <div class="info-row"><strong id="d-veh"></strong><small id="d-loc"></small></div>
-                <div class="info-row"><strong id="d-cli"></strong><small id="d-phone"></small></div>
-                <div class="action-bar">
-                    <button id="btn-finish" class="btn-warning" onclick="app.finishOrder()">✅ Finalizar</button>
-                    <button id="btn-reopen" class="btn-outline" onclick="app.reopenOrder()" style="display:none">🔄 Reabrir</button>
+        
+        <div class="content-wrapper pb-compact">
+            <div class="detail-hero-card">
+                <div class="detail-hero-top">
+                    <div class="detail-avatar-large" id="d-avatar">CL</div>
+                    <div class="detail-hero-info">
+                        <div class="detail-client-name" id="d-cli">Nombre Cliente</div>
+                        <div class="detail-client-meta" id="d-phone">📞 Teléfono</div>
+                        <div class="detail-client-meta" id="d-loc">📍 Ubicación</div>
+                    </div>
+                    <div class="detail-status-pill" id="d-status-badge">
+                        <span class="status-dot"></span>
+                        <span class="status-text">Activa</span>
+                    </div>
                 </div>
-                <div class="action-bar">
-                    <button id="btn-edit" class="btn-primary-edit" onclick="app.editOrder()">✏️ Editar</button>
-                    <button id="btn-duplicate" class="btn-outline" onclick="app.duplicateOrder()">📋 Duplicar</button>
+                
+                <div class="detail-vehicle-chip">
+                    <span class="vehicle-icon">🚗</span>
+                    <span class="vehicle-text" id="d-veh">Matrícula | Marca</span>
                 </div>
-                <div class="action-bar" id="delete-bar">
-                    <button id="btn-delete" class="btn-danger-full" onclick="app.deleteOrder()">🗑️ Eliminar</button>
+                
+                <div class="detail-actions-grid">
+                    <button id="btn-finish" class="action-btn action-primary" onclick="app.finishOrder()">
+                        <span class="action-icon">✓</span>
+                        <span>Finalizar</span>
+                    </button>
+                    <button id="btn-reopen" class="action-btn action-outline" onclick="app.reopenOrder()" style="display:none">
+                        <span class="action-icon">↻</span>
+                        <span>Reabrir</span>
+                    </button>
+                    <button id="btn-edit" class="action-btn action-edit" onclick="app.editOrder()">
+                        <span class="action-icon">✎</span>
+                        <span>Editar</span>
+                    </button>
+                    <button id="btn-duplicate" class="action-btn action-outline" onclick="app.duplicateOrder()">
+                        <span class="action-icon">⧉</span>
+                        <span>Duplicar</span>
+                    </button>
+                    <button id="btn-delete" class="action-btn action-danger" onclick="app.deleteOrder()">
+                        <span class="action-icon">🗑</span>
+                        <span>Eliminar</span>
+                    </button>
+                    <label class="action-btn action-toggle">
+                        <input type="checkbox" id="d-urgent" onchange="app.toggleUrgent()">
+                        <span class="action-icon">⚡</span>
+                        <span>Urgente</span>
+                    </label>
                 </div>
-                <label class="chk-label" style="margin-top:10px"><input type="checkbox" id="d-urgent" onchange="app.toggleUrgent()"> ⚡ Marcar como URGENTE</label>
             </div>
+            
             <div class="card">
                 <h3>📝 Observaciones</h3>
                 <div class="form-group">
@@ -197,24 +274,57 @@
                     <textarea id="d-notes" rows="3" placeholder="Añade observaciones..."></textarea>
                 </div>
             </div>
+            
             <div class="card" id="card-photos" style="display:none">
                 <h3>📸 Fotos</h3>
                 <div id="detail-photos" class="photos-grid"></div>
             </div>
-            <div class="card">
-                <h3>⏱️ Control de Tiempos</h3>
-                <div id="running-indicator" class="running-indicator" style="display:none">
-                    <div class="running-dot"></div>
-                    <div class="running-info"><strong>⏱️ Tiempo en curso</strong><small id="running-since">Iniciado: ...</small></div>
+            
+            <div class="card card-time">
+                <div class="card-time-header">
+                    <h3>⏱️ Control de Tiempos</h3>
+                    <span class="card-time-badge" id="time-status-badge">Listo</span>
                 </div>
-                <div class="time-controls">
-                    <button id="btn-start" class="btn-track start" onclick="app.startTimeLog()">▶ Iniciar</button>
-                    <button id="btn-stop" class="btn-track stop" onclick="app.stopTimeLog()" style="display:none">⏹ Parar</button>
+                
+                <div id="running-indicator" class="running-indicator-premium" style="display:none">
+                    <div class="running-pulse">
+                        <div class="running-pulse-dot"></div>
+                        <div class="running-pulse-ring"></div>
+                    </div>
+                    <div class="running-info-premium">
+                        <div class="running-label">Trabajando ahora</div>
+                        <div class="running-time-display" id="running-since">00:00:00</div>
+                        <div class="running-started-at" id="running-started-text">Iniciado: --</div>
+                    </div>
                 </div>
-                <button class="btn-link" onclick="app.showManualTimeModal()" style="width:100%; text-align:center; padding:10px; background:var(--surface-alt); border-radius:8px; margin-bottom:15px; border:1px dashed var(--border)">➕ Añadir tiempo manual</button>
-                <div id="time-logs-list" class="logs-list-extended"></div>
-                <div class="total-display"><div>Total acumulado:</div><div><span id="total-hours-display">0h 00m</span></div></div>
+                
+                <div class="time-controls-premium">
+                    <button id="btn-start" class="btn-time btn-time-start" onclick="app.startTimeLog()">
+                        <span class="btn-time-icon">▶</span>
+                        <span class="btn-time-label">Iniciar</span>
+                    </button>
+                    <button id="btn-stop" class="btn-time btn-time-stop" onclick="app.stopTimeLog()" style="display:none">
+                        <span class="btn-time-icon">⏹</span>
+                        <span class="btn-time-label">Parar</span>
+                    </button>
+                </div>
+                
+                <button class="btn-manual-time" onclick="app.showManualTimeModal()">
+                    <span class="btn-manual-icon">✎</span>
+                    <span>Añadir tiempo manualmente</span>
+                </button>
+                
+                <div id="time-logs-list" class="logs-list-premium"></div>
+                
+                <div class="total-display-premium">
+                    <div class="total-label">
+                        <span class="total-icon">Σ</span>
+                        <span>Total acumulado</span>
+                    </div>
+                    <div class="total-value"><span id="total-hours-display">0h 00m</span></div>
+                </div>
             </div>
+            
             <div class="card">
                 <h3>💰 Costes</h3>
                 <div class="form-group"><label>Tarifa Hora (€)</label><input type="number" id="d-rate" step="0.01" min="0" oninput="app.calcCosts()"></div>
@@ -234,14 +344,25 @@
                     <div class="bs-row profit"><span>💵 Margen Bruto</span><span id="t-profit">0.00 €</span></div>
                 </div>
             </div>
-            <div class="sticky-footer">
-                <button class="btn-primary-lg" onclick="app.saveDetail()">💾 Guardar</button>
-                <div class="row-btns">
-                    <button class="btn-secondary" onclick="app.pdf('resguardo')">📄 Resguardo</button>
-                    <button class="btn-success" onclick="app.checkAndPdf()">🧾 Factura</button>
-                </div>
-                <button class="btn-whatsapp" onclick="app.showWhatsAppTemplates()">📱 WhatsApp</button>
-            </div>
+        </div>
+        
+        <div class="sticky-footer-compact">
+            <button class="footer-btn footer-save" onclick="app.saveDetail()">
+                <span class="footer-icon">💾</span>
+                <span class="footer-label">Guardar</span>
+            </button>
+            <button class="footer-btn footer-doc" onclick="app.pdf('resguardo')">
+                <span class="footer-icon">📄</span>
+                <span class="footer-label">Resguardo</span>
+            </button>
+            <button class="footer-btn footer-invoice" onclick="app.checkAndPdf()">
+                <span class="footer-icon">🧾</span>
+                <span class="footer-label">Factura</span>
+            </button>
+            <button class="footer-btn footer-whatsapp" onclick="app.showWhatsAppTemplates()">
+                <span class="footer-icon">💬</span>
+                <span class="footer-label">WhatsApp</span>
+            </button>
         </div>
     </div>
 
