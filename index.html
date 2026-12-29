@@ -63,7 +63,7 @@
         </div>
     </div>
 
-    <!-- 🎨 HEADER CON USER-CHIP INTEGADO -->
+    <!-- 🎨 PANTALLA PRINCIPAL - ÚNICA CON LOGOUT -->
     <div id="screen-main" class="screen">
         <header class="main-header-premium">
             <div class="header-content">
@@ -75,7 +75,6 @@
                             <p class="brand-subtitle">Gestión profesional</p>
                         </div>
                     </div>
-                    <!-- ✅ User chip con logout integrado -->
                     <div class="user-chip-compact" id="user-chip">
                         <div class="user-avatar" id="user-avatar">U</div>
                         <span class="user-name" id="user-email-display">usuario</span>
@@ -91,7 +90,6 @@
                 </div>
             </div>
             
-            <!-- ✅ Menú ahora con 3 botones (sin Salir) -->
             <div class="menu-buttons-premium menu-3-cols">
                 <button class="btn-menu-premium" onclick="app.nav('summary')">
                     <span class="btn-menu-icon">📊</span>
@@ -132,11 +130,11 @@
         </div>
     </div>
 
+    <!-- ✅ FORMULARIO - SIN LOGOUT -->
     <div id="screen-form" class="screen">
         <header class="sub-header">
             <button class="btn-back" onclick="app.cancelForm()">← Volver</button>
             <h2 id="form-title">Nueva Reparación</h2>
-            <button class="btn-logout-small" onclick="app.logout()" title="Cerrar sesión">🚪</button>
         </header>
         <div class="content-wrapper pb-100">
             <div id="edit-banner" class="edit-banner">✏️ Modo edición: estás modificando una orden existente</div>
@@ -214,6 +212,7 @@
         </div>
     </div>
 
+    <!-- ✅ DETALLE - SIN LOGOUT -->
     <div id="screen-detail" class="screen">
         <header class="sub-header-detail">
             <button class="btn-back-icon" onclick="app.nav('main')" title="Volver">←</button>
@@ -221,7 +220,6 @@
                 <div class="detail-invoice" id="d-invoice-header">FAC-2026-001</div>
                 <div class="detail-plate" id="d-plate-header">0000 AAA</div>
             </div>
-            <button class="btn-logout-small" onclick="app.logout()" title="Cerrar sesión">🚪</button>
         </header>
         
         <div class="content-wrapper pb-compact">
@@ -372,11 +370,11 @@
         </div>
     </div>
 
+    <!-- ✅ RESUMEN - SIN LOGOUT -->
     <div id="screen-summary" class="screen">
         <header class="sub-header">
             <button class="btn-back" onclick="app.nav('main')">← Volver</button>
             <h2>Resumen Mensual</h2>
-            <button class="btn-logout-small" onclick="app.logout()" title="Cerrar sesión">🚪</button>
         </header>
         <div class="content-wrapper pb-100">
             <input type="month" id="sum-month" class="input-date" onchange="app.renderSum()">
@@ -398,11 +396,11 @@
         </div>
     </div>
 
+    <!-- ✅ ANUAL - SIN LOGOUT -->
     <div id="screen-annual" class="screen">
         <header class="sub-header">
             <button class="btn-back" onclick="app.nav('main')">← Volver</button>
             <h2>Resumen Anual</h2>
-            <button class="btn-logout-small" onclick="app.logout()" title="Cerrar sesión">🚪</button>
         </header>
         <div class="content-wrapper pb-100">
             <input type="number" id="annual-year" class="input-date" onchange="app.renderAnnual()" placeholder="2026" min="2020" max="2100">
@@ -420,11 +418,11 @@
         </div>
     </div>
 
+    <!-- ✅ AJUSTES - SIN LOGOUT -->
     <div id="screen-settings" class="screen">
         <header class="sub-header">
             <button class="btn-back" onclick="app.nav('main')">← Volver</button>
             <h2>Ajustes</h2>
-            <button class="btn-logout-small" onclick="app.logout()" title="Cerrar sesión">🚪</button>
         </header>
         <div class="content-wrapper pb-100">
             <div class="card">
