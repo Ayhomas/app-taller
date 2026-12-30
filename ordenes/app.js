@@ -61,7 +61,7 @@ class App {
         this.formDirty = false;
         this.formLoading = false;
         
-        // ✅ NUEVO FASE 2: Integración con stock
+        // FASE 2: Integración con stock
         this.stockProducts = [];
         this.stockCategories = [];
         this.stockWarehouses = [];
@@ -69,6 +69,7 @@ class App {
         this.stockCategoriesListener = null;
         this.stockWarehousesListener = null;
         this.stockScanner = null;
+        this.stockDataLoaded = false;
     }
 
     async init() {
@@ -139,7 +140,7 @@ class App {
                 }
             }
             
-            // ✅ NUEVO FASE 2: Cargar stock
+            // ✅ FASE 2: Cargar stock
             await this.loadStockData();
             this.setupStockListeners();
             
@@ -174,7 +175,7 @@ class App {
             try { this.settingsListener(); } catch(e) {}
             this.settingsListener = null;
         }
-        // ✅ NUEVO FASE 2: Limpiar listeners de stock
+        // ✅ FIX: Limpiar listeners de stock
         if (this.stockProductsListener) {
             try { this.stockProductsListener(); } catch(e) {}
             this.stockProductsListener = null;
@@ -259,6 +260,7 @@ class App {
     async logout() {
         if (!confirm('¿Cerrar sesión?')) return;
         try {
+            // ✅ FIX: Limpiar TODOS los listeners (incluidos los de stock)
             this.cleanupListeners();
             
             this.currentId = null;
@@ -270,6 +272,7 @@ class App {
             this.stockProducts = [];
             this.stockCategories = [];
             this.stockWarehouses = [];
+            this.stockDataLoaded = false;
             
             if (this.runningTimer) { clearInterval(this.runningTimer); this.runningTimer = null; }
             
@@ -369,7 +372,7 @@ class App {
     }
 
     // ============================================
-    // ✅ NUEVO FASE 2: FUNCIONES DE STOCK
+    // FASE 2: FUNCIONES DE STOCK (CORREGIDAS)
     // ============================================
 
     async loadStockData() {
@@ -385,10 +388,17 @@ class App {
             this.stockProducts = productsSnap.docs.map(d => ({ id: d.id, ...d.data() }));
             this.stockCategories = catsSnap.docs.map(d => ({ id: d.id, ...d.data() }));
             this.stockWarehouses = whSnap.docs.map(d => ({ id: d.id, ...d.data() })).filter(w => w.active !== false);
+            this.stockDataLoaded = true;
             
             console.log('📦 Stock cargado:', this.stockProducts.length, 'productos');
         } catch (err) {
             console.warn('⚠️ No se pudo cargar stock:', err.message);
+        }
+    }
+
+    async ensureStockLoaded() {
+        if (!this.stockDataLoaded) {
+            await this.loadStockData();
         }
     }
 
@@ -397,11 +407,13 @@ class App {
         
         this.stockProductsListener = db.collection('stock_products').onSnapshot((snap) => {
             this.stockProducts = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-            console.log('🔄 Stock actualizado:', this.stockProducts.length, 'productos');
+            this.stockDataLoaded = true;
             
-            // Si estamos en detalle de orden, refrescar info de materiales
             if (document.getElementById('screen-detail')?.classList.contains('active')) {
                 this.refreshMaterialsStockInfo();
+            }
+            if (document.getElementById('screen-products')?.classList.contains('active')) {
+                this.searchStockProducts();
             }
         });
         
@@ -465,6 +477,9 @@ class App {
                             <span class="stock-result-code">${p.code}</span>
                             ${p.brand ? `<span>${p.brand}</span>` : ''}
                             ${category ? `<span>${category.icon} ${category.name}</span>` : ''}
+                            <span class="stock-result-stock-indicator ${stockClass}">
+                                ${stockClass === 'out' ? '⚠️ Sin stock' : stockClass === 'low' ? '⚠️ Bajo' : '✓ OK'}
+                            </span>
                         </div>
                         ${warehouse ? `<div class="stock-result-location">📍 ${warehouse.name}${p.location ? ' · ' + p.location : ''}</div>` : ''}
                     </div>
@@ -480,6 +495,12 @@ class App {
     addStockProduct(productId) {
         const product = this.stockProducts.find(p => p.id === productId);
         if (!product) return;
+        
+        // ✅ FIX: Validar que el producto tenga almacén asignado
+        if (!product.warehouseId) {
+            alert(`⚠️ ${product.name} no tiene almacén asignado.\n\nConfigura el almacén en la app de stock antes de usarlo en órdenes.`);
+            return;
+        }
         
         const totalStock = this.getProductTotalStock(product);
         
@@ -499,15 +520,6 @@ class App {
             const qtyInput = existingRow.querySelector('.mq');
             const currentQty = parseInt(qtyInput.value) || 0;
             qtyInput.value = currentQty + 1;
-            
-            // Actualizar info de stock
-            const stockInfo = existingRow.querySelector('.mat-row-stock-info strong');
-            if (stockInfo) {
-                const newStock = totalStock - (currentQty + 1);
-                stockInfo.textContent = newStock;
-                stockInfo.className = newStock === 0 ? 'mat-row-stock-warning' : 
-                                     newStock <= (product.stockMin || 5) ? 'mat-row-stock-warning' : '';
-            }
         } else {
             this.addMatRowFromStock(product);
         }
@@ -517,6 +529,7 @@ class App {
         if (resultsDiv) resultsDiv.innerHTML = '';
         
         this.calcCosts();
+        this.refreshMaterialsStockInfo();
         
         if (navigator.vibrate) navigator.vibrate(50);
         this.updateSync('synced', `✅ ${product.name} añadido`);
@@ -525,6 +538,7 @@ class App {
     addMatRowFromStock(product) {
         const d = document.createElement('div');
         d.className = 'mat-row with-stock';
+        d.dataset.productId = product.id;
         
         const totalStock = this.getProductTotalStock(product);
         const warehouse = this.stockWarehouses.find(w => w.id === product.warehouseId);
@@ -533,10 +547,10 @@ class App {
         d.innerHTML = `
             <input type="hidden" class="m-product-id" value="${product.id}">
             <input class="mn" value="${product.name}" placeholder="Concepto" readonly style="background:var(--surface); cursor:not-allowed;">
-            <input class="mq" type="number" value="1" min="0" oninput="app.calcCosts()">
+            <input class="mq" type="number" value="1" min="0" oninput="app.calcCosts(); app.refreshMaterialsStockInfo()">
             <input class="mp" type="number" value="${product.priceSell || 0}" step="0.01" min="0" oninput="app.calcCosts()">
             <input class="mc" type="number" value="${product.priceBuy || 0}" step="0.01" min="0" oninput="app.calcCosts()" style="display:none">
-            <button class="btn-clear" onclick="this.parentElement.remove(); app.calcCosts()">×</button>
+            <button type="button" class="btn-clear" onclick="this.parentElement.remove(); app.calcCosts(); app.refreshMaterialsStockInfo()">×</button>
             <div class="mat-row-stock-info">
                 <span>📦 Stock: <strong>${totalStock}</strong></span>
                 <span>💰 ${(product.priceSell || 0).toFixed(2)}€</span>
@@ -547,7 +561,7 @@ class App {
         document.getElementById('mat-list').appendChild(d);
     }
 
-    // ✅ NUEVO: Refrescar info de stock en materiales existentes
+    // ✅ FIX: Refrescar info de stock correctamente
     refreshMaterialsStockInfo() {
         document.querySelectorAll('.mat-row.with-stock').forEach(row => {
             const productIdInput = row.querySelector('.m-product-id');
@@ -560,18 +574,52 @@ class App {
             const qtyInput = row.querySelector('.mq');
             const usedQty = parseInt(qtyInput?.value) || 0;
             const totalStock = this.getProductTotalStock(product);
-            const availableStock = totalStock - usedQty;
             
+            // ✅ FIX: Mostrar stock total real (no restar usedQty)
             const stockInfo = row.querySelector('.mat-row-stock-info strong');
             if (stockInfo) {
-                stockInfo.textContent = availableStock;
-                stockInfo.className = availableStock <= 0 ? 'mat-row-stock-warning' : 
-                                     availableStock <= (product.stockMin || 5) ? 'mat-row-stock-warning' : '';
+                stockInfo.textContent = totalStock;
+                const minStock = product.stockMin || 5;
+                if (totalStock === 0) {
+                    stockInfo.className = 'mat-row-stock-warning';
+                    stockInfo.style.color = 'var(--danger)';
+                } else if (totalStock <= minStock) {
+                    stockInfo.className = 'mat-row-stock-warning';
+                    stockInfo.style.color = 'var(--warning)';
+                } else {
+                    stockInfo.className = '';
+                    stockInfo.style.color = 'var(--success)';
+                }
+            }
+            
+            // Mostrar alerta si stock insuficiente
+            const existingAlert = row.querySelector('.stock-alert-banner');
+            if (existingAlert) existingAlert.remove();
+            
+            if (usedQty > totalStock && totalStock > 0) {
+                const alertDiv = document.createElement('div');
+                alertDiv.className = 'stock-alert-banner critical';
+                alertDiv.innerHTML = `
+                    <span class="stock-alert-icon">⚠️</span>
+                    <span class="stock-alert-text">
+                        Stock insuficiente: pides <strong>${usedQty}</strong> pero solo hay <strong>${totalStock}</strong>
+                    </span>
+                `;
+                row.appendChild(alertDiv);
+            } else if (totalStock === 0) {
+                const alertDiv = document.createElement('div');
+                alertDiv.className = 'stock-alert-banner';
+                alertDiv.innerHTML = `
+                    <span class="stock-alert-icon">🚫</span>
+                    <span class="stock-alert-text">
+                        Producto sin stock. Se añadirá como material manual.
+                    </span>
+                `;
+                row.appendChild(alertDiv);
             }
         });
     }
 
-    // ✅ NUEVO: Escáner de stock
     async scanStockProduct() {
         const modal = document.getElementById('modal-stock-scanner');
         if (modal) modal.classList.add('show');
@@ -624,7 +672,6 @@ class App {
         if (product) {
             this.addStockProduct(product.id);
         } else {
-            // Buscar también en el campo de búsqueda
             const searchInput = document.getElementById('stock-search-input');
             if (searchInput) {
                 searchInput.value = code;
@@ -642,17 +689,15 @@ class App {
         }
     }
 
-    // ✅ NUEVO: Actualizar stock al guardar orden
+    // ✅ FIX: Actualizar stock con validaciones
     async updateStockFromOrder(order, previousMats = null) {
         if (!order.mats || order.mats.length === 0) return;
         if (!firebaseReady || !db) return;
         
         try {
-            // Si es edición, calcular diferencias
             const matsToProcess = [];
             
             if (previousMats) {
-                // Construir mapa de cantidades anteriores
                 const prevMap = {};
                 previousMats.forEach(m => {
                     if (m.productId) {
@@ -660,7 +705,6 @@ class App {
                     }
                 });
                 
-                // Construir mapa de cantidades nuevas
                 const newMap = {};
                 order.mats.forEach(m => {
                     if (m.productId) {
@@ -668,7 +712,6 @@ class App {
                     }
                 });
                 
-                // Calcular diferencias
                 const allProductIds = new Set([...Object.keys(prevMap), ...Object.keys(newMap)]);
                 allProductIds.forEach(productId => {
                     const prevQty = prevMap[productId] || 0;
@@ -679,7 +722,6 @@ class App {
                     }
                 });
             } else {
-                // Creación nueva: todo es salida
                 const qtyMap = {};
                 order.mats.forEach(m => {
                     if (m.productId) {
@@ -691,13 +733,18 @@ class App {
                 });
             }
             
-            // Procesar cada cambio
             for (const { productId, quantity } of matsToProcess) {
                 const product = this.stockProducts.find(p => p.id === productId);
-                if (!product) continue;
+                if (!product) {
+                    console.warn(`⚠️ Producto ${productId} no encontrado en stock`);
+                    continue;
+                }
                 
                 const warehouseId = product.warehouseId;
-                if (!warehouseId) continue;
+                if (!warehouseId) {
+                    console.warn(`⚠️ Producto ${product.name} sin almacén asignado`);
+                    continue;
+                }
                 
                 const currentStock = product.stockByWarehouse?.[warehouseId] || 0;
                 const newStock = Math.max(0, currentStock - quantity);
@@ -728,7 +775,6 @@ class App {
                 console.log(`✅ Stock actualizado: ${product.name} ${quantity > 0 ? '-' : '+'}${Math.abs(quantity)}`);
             }
             
-            // Recargar stock local
             await this.loadStockData();
             
         } catch (err) {
@@ -1130,6 +1176,7 @@ class App {
         const nifErr = document.getElementById('nif-error'); if (nifErr) nifErr.style.display = 'none';
         const phoneErr = document.getElementById('phone-error'); if (phoneErr) phoneErr.style.display = 'none';
         const catSearch = document.getElementById('catalog-search'); if (catSearch) catSearch.value = '';
+        const stockSearch = document.getElementById('stock-search-input'); if (stockSearch) stockSearch.value = '';
         
         this.nav('form');
         
@@ -1303,12 +1350,16 @@ class App {
         }
     }
 
-    editOrder() {
+    async editOrder() {
         const o = this.orders.find(x => x.id === this.currentId);
         if (!o || o.status === 'completed') {
             alert('⚠️ No se puede editar una orden finalizada. Primero pulsa "🔄 Reabrir".');
             return;
         }
+        
+        // ✅ FIX: Asegurar que el stock está cargado
+        await this.ensureStockLoaded();
+        
         this.editingOrderId = o.id;
         this.formDirty = false;
         document.getElementById('form-title').innerText = `✏️ Editar ${o.invoice}`;
@@ -1343,6 +1394,9 @@ class App {
         const nifErr = document.getElementById('nif-error'); if (nifErr) nifErr.style.display = 'none';
         const phoneErr = document.getElementById('phone-error'); if (phoneErr) phoneErr.style.display = 'none';
         const catSearch = document.getElementById('catalog-search'); if (catSearch) catSearch.value = '';
+        // ✅ FIX: Limpiar buscador de stock
+        const stockSearch = document.getElementById('stock-search-input'); if (stockSearch) stockSearch.value = '';
+        const stockResults = document.getElementById('stock-search-results'); if (stockResults) stockResults.innerHTML = '';
         
         this.nav('form');
         
@@ -1357,7 +1411,10 @@ class App {
         }, 100);
     }
 
-    newOrder() {
+    async newOrder() {
+        // ✅ FIX: Asegurar que el stock está cargado
+        await this.ensureStockLoaded();
+        
         this.editingOrderId = null;
         this.formDirty = false;
         document.getElementById('form-title').innerText = 'Nueva Reparación';
@@ -1373,6 +1430,9 @@ class App {
         const photos = document.getElementById('photos-preview'); if (photos) photos.innerHTML = '';
         const nifErr = document.getElementById('nif-error'); if (nifErr) nifErr.style.display = 'none';
         const phoneErr = document.getElementById('phone-error'); if (phoneErr) phoneErr.style.display = 'none';
+        // ✅ FIX: Limpiar buscador de stock
+        const stockSearch = document.getElementById('stock-search-input'); if (stockSearch) stockSearch.value = '';
+        const stockResults = document.getElementById('stock-search-results'); if (stockResults) stockResults.innerHTML = '';
         this.tempPhotos = [];
         
         const insActive = document.getElementById('f-insurance-active');
@@ -1472,7 +1532,6 @@ class App {
                 this.saveToLocalStorage();
                 const result = await this.saveOrderToFirebase(o);
                 
-                // ✅ FASE 2: Actualizar stock con diferencia
                 await this.updateStockFromOrder(o, previousMats);
                 
                 const editedId = this.editingOrderId;
@@ -1521,7 +1580,6 @@ class App {
             this.saveToLocalStorage();
             const result = await this.saveOrderToFirebase(order);
             
-            // ✅ FASE 2: Descontar stock automáticamente
             await this.updateStockFromOrder(order, null);
             
             if (result.success && !result.localOnly) {
@@ -1546,8 +1604,11 @@ class App {
         }
     }
 
-    openDetail(id) {
+    async openDetail(id) {
         try {
+            // ✅ FIX: Asegurar que el stock está cargado
+            await this.ensureStockLoaded();
+            
             this.currentId = id;
             const o = this.orders.find(x => x.id === id);
             if (!o) { 
@@ -1679,7 +1740,6 @@ class App {
             this.renderTimeLogs(o.timeLogs);
             this.updateRunningIndicator(o);
             
-            // ✅ FASE 2: Cargar materiales con info de stock
             const mList = el('mat-list');
             if (mList) {
                 mList.innerHTML = '';
@@ -1690,10 +1750,13 @@ class App {
                         this.addMatRow(m.n, m.q, m.p, m.c);
                     }
                 });
+                // ✅ FIX: Refrescar info de stock tras cargar materiales
+                this.refreshMaterialsStockInfo();
             }
             
             if (el('catalog-search')) el('catalog-search').value = '';
             if (el('stock-search-input')) el('stock-search-input').value = '';
+            if (el('stock-search-results')) el('stock-search-results').innerHTML = '';
             
             this.calcCosts();
             this.renderCatalogBtns();
@@ -1704,36 +1767,30 @@ class App {
         }
     }
 
-    // ✅ FASE 2: Añadir línea con info de stock (para edición)
     addMatRowFromStockWithQty(mat) {
         const product = this.stockProducts.find(p => p.id === mat.productId);
         if (!product) {
-            // Si el producto ya no existe en stock, tratar como material manual
             this.addMatRow(mat.n, mat.q, mat.p, mat.c);
             return;
         }
         
         const d = document.createElement('div');
         d.className = 'mat-row with-stock';
+        d.dataset.productId = product.id;
         
         const totalStock = this.getProductTotalStock(product);
-        const usedQty = parseInt(mat.q) || 0;
-        const availableStock = totalStock - usedQty;
         const warehouse = this.stockWarehouses.find(w => w.id === product.warehouseId);
         const locationText = warehouse ? `${warehouse.name}${product.location ? ' · ' + product.location : ''}` : (product.location || '');
-        
-        const stockClass = availableStock <= 0 ? 'mat-row-stock-warning' : 
-                          availableStock <= (product.stockMin || 5) ? 'mat-row-stock-warning' : '';
         
         d.innerHTML = `
             <input type="hidden" class="m-product-id" value="${product.id}">
             <input class="mn" value="${product.name}" placeholder="Concepto" readonly style="background:var(--surface); cursor:not-allowed;">
-            <input class="mq" type="number" value="${mat.q || 1}" min="0" oninput="app.calcCosts()">
+            <input class="mq" type="number" value="${mat.q || 1}" min="0" oninput="app.calcCosts(); app.refreshMaterialsStockInfo()">
             <input class="mp" type="number" value="${mat.p || product.priceSell || 0}" step="0.01" min="0" oninput="app.calcCosts()">
             <input class="mc" type="number" value="${mat.c || product.priceBuy || 0}" step="0.01" min="0" oninput="app.calcCosts()" style="display:none">
-            <button class="btn-clear" onclick="this.parentElement.remove(); app.calcCosts()">×</button>
+            <button type="button" class="btn-clear" onclick="this.parentElement.remove(); app.calcCosts(); app.refreshMaterialsStockInfo()">×</button>
             <div class="mat-row-stock-info">
-                <span>📦 Disponible: <strong class="${stockClass}">${availableStock}</strong> / ${totalStock}</span>
+                <span>📦 Stock: <strong>${totalStock}</strong></span>
                 <span>💰 ${(product.priceSell || 0).toFixed(2)}€</span>
                 ${locationText ? `<span>📍 ${locationText}</span>` : ''}
             </div>
@@ -2115,7 +2172,6 @@ class App {
         const notesField = document.getElementById('d-notes');
         if (notesField) o.notes = notesField.value;
         
-        // ✅ FASE 2: Recoger materiales con productId
         o.mats = [];
         document.querySelectorAll('.mat-row').forEach(r => {
             const productIdInput = r.querySelector('.m-product-id');
@@ -2132,7 +2188,6 @@ class App {
         this.saveToLocalStorage();
         const result = await this.saveOrderToFirebase(o);
         
-        // ✅ FASE 2: Actualizar stock si hay cambios en materiales
         if (previousMats) {
             await this.updateStockFromOrder(o, previousMats);
         }
@@ -2818,7 +2873,7 @@ class App {
                 }).length;
             }
         }
-        const data = JSON.stringify({ orders: this.orders, settings: this.settings, invoiceCounters, date: new Date().toISOString(), version: '4.1' });
+        const data = JSON.stringify({ orders: this.orders, settings: this.settings, invoiceCounters, date: new Date().toISOString(), version: '4.2' });
         const blob = new Blob([data], {type:'application/json'});
         const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `backup_${new Date().toISOString().split('T')[0]}.json`; a.click();
         this.updateSync('synced', '✅ Copia descargada');
@@ -2898,7 +2953,6 @@ class App {
     }
 
     addMat() {
-        // ✅ FASE 2: Enfocar el buscador de stock
         const searchInput = document.getElementById('stock-search-input');
         if (searchInput) {
             searchInput.focus();
@@ -2916,7 +2970,7 @@ class App {
             <input class="mq" type="number" value="${q}" min="0" oninput="app.calcCosts()">
             <input class="mp" type="number" value="${p}" step="0.01" min="0" oninput="app.calcCosts()">
             <input class="mc" type="number" value="${c||0}" step="0.01" min="0" oninput="app.calcCosts()" style="display:none">
-            <button class="btn-clear" onclick="this.parentElement.remove(); app.calcCosts()">×</button>
+            <button type="button" class="btn-clear" onclick="this.parentElement.remove(); app.calcCosts()">×</button>
         `;
         document.getElementById('mat-list').appendChild(d);
     }
