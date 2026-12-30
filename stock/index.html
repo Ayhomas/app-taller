@@ -1,0 +1,558 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="theme-color" content="#059669">
+    <title>Taller Stock - Gestión de Inventario</title>
+    
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-storage-compat.js"></script>
+    
+    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+    
+    <link rel="stylesheet" href="./styles.css">
+    <link rel="manifest" href="./manifest.json">
+    <link rel="icon" type="image/png" href="./icon-192.png">
+</head>
+<body>
+    <div id="sync-indicator" class="sync-indicator hidden">
+        <span class="sync-dot"></span>
+        <span id="sync-text">Cargando...</span>
+    </div>
+
+    <!-- LOGIN -->
+    <div id="screen-login" class="screen active">
+        <div class="login-container">
+            <div class="login-card">
+                <div class="login-brand">
+                    <div class="login-brand-icon stock-icon">📦</div>
+                    <h1>Taller Stock</h1>
+                    <p>Gestión profesional de inventario</p>
+                </div>
+                
+                <div id="login-form">
+                    <div class="form-group">
+                        <label>Correo Electrónico</label>
+                        <input type="email" id="login-email" placeholder="tu@email.com">
+                    </div>
+                    <div class="form-group">
+                        <label>Contraseña</label>
+                        <input type="password" id="login-password" placeholder="••••••••">
+                    </div>
+                    <button class="btn-primary-lg" onclick="stock.login()">Iniciar Sesión</button>
+                    <p class="login-switch">¿No tienes cuenta? <a href="#" onclick="stock.toggleAuthMode()">Regístrate aquí</a></p>
+                    <p id="login-error" class="alert-error" style="display:none; margin-top:10px;"></p>
+                </div>
+
+                <div id="register-form" style="display:none;">
+                    <div class="form-group">
+                        <label>Correo Electrónico</label>
+                        <input type="email" id="reg-email" placeholder="tu@email.com">
+                    </div>
+                    <div class="form-group">
+                        <label>Contraseña (mín. 6 caracteres)</label>
+                        <input type="password" id="reg-password" placeholder="••••••••">
+                    </div>
+                    <button class="btn-primary-lg" onclick="stock.register()">Crear Cuenta</button>
+                    <p class="login-switch">¿Ya tienes cuenta? <a href="#" onclick="stock.toggleAuthMode()">Inicia sesión</a></p>
+                    <p id="reg-error" class="alert-error" style="display:none; margin-top:10px;"></p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- PANTALLA PRINCIPAL -->
+    <div id="screen-main" class="screen">
+        <header class="main-header stock-header">
+            <div class="header-content">
+                <div class="header-top">
+                    <div class="brand">
+                        <div class="brand-icon stock-icon">📦</div>
+                        <div class="brand-text">
+                            <h1>Taller Stock</h1>
+                            <p class="brand-subtitle">Inventario profesional</p>
+                        </div>
+                    </div>
+                    <div class="user-chip-compact">
+                        <div class="user-avatar" id="user-avatar">U</div>
+                        <span class="user-name" id="user-email-display">usuario</span>
+                        <div class="user-chip-divider"></div>
+                        <button class="user-logout-btn" onclick="stock.logout()" title="Cerrar sesión">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+                                <polyline points="16 17 21 12 16 7"/>
+                                <line x1="21" y1="12" x2="9" y2="12"/>
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="menu-buttons-premium menu-4-cols">
+                <button class="btn-menu-premium" onclick="stock.nav('dashboard')">
+                    <span class="btn-menu-icon">📊</span>
+                    <span>Panel</span>
+                </button>
+                <button class="btn-menu-premium" onclick="stock.nav('products')">
+                    <span class="btn-menu-icon">📦</span>
+                    <span>Productos</span>
+                </button>
+                <button class="btn-menu-premium" onclick="stock.nav('warehouses')">
+                    <span class="btn-menu-icon">🏢</span>
+                    <span>Almacenes</span>
+                </button>
+                <button class="btn-menu-premium" onclick="stock.nav('suppliers')">
+                    <span class="btn-menu-icon">🚚</span>
+                    <span>Proveedores</span>
+                </button>
+            </div>
+        </header>
+        
+        <div class="content-wrapper">
+            <div id="main-content"></div>
+        </div>
+    </div>
+
+    <!-- DASHBOARD -->
+    <div id="screen-dashboard" class="screen">
+        <header class="sub-header">
+            <button class="btn-back" onclick="stock.nav('main')">← Inicio</button>
+            <h2>Panel de Control</h2>
+        </header>
+        <div class="content-wrapper pb-100">
+            <div class="stats-grid-extended">
+                <div class="stat-box main"><h4>Total Productos</h4><p id="dash-total-products">0</p></div>
+                <div class="stat-box"><h4>Valor Stock</h4><p id="dash-stock-value">0€</p></div>
+                <div class="stat-box warning"><h4>Stock Bajo</h4><p id="dash-low-stock">0</p></div>
+                <div class="stat-box danger"><h4>Sin Stock</h4><p id="dash-no-stock">0</p></div>
+                <div class="stat-box success"><h4>Almacenes</h4><p id="dash-warehouses">0</p></div>
+                <div class="stat-box hours"><h4>Movimientos Hoy</h4><p id="dash-today-movements">0</p></div>
+            </div>
+            
+            <div class="card">
+                <h3>⚠️ Alertas de Stock</h3>
+                <div id="dash-alerts-list" class="alerts-list"></div>
+            </div>
+            
+            <div class="card">
+                <h3>📈 Últimos Movimientos</h3>
+                <div id="dash-recent-movements" class="movements-list"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- LISTA DE PRODUCTOS -->
+    <div id="screen-products" class="screen">
+        <header class="sub-header">
+            <button class="btn-back" onclick="stock.nav('main')">← Inicio</button>
+            <h2>Productos</h2>
+            <button class="btn-scan" onclick="stock.openScanner('search')" title="Escanear código">📷</button>
+        </header>
+        <div class="content-wrapper pb-100">
+            <div class="search-box-premium">
+                <span class="search-icon">🔍</span>
+                <input type="text" id="product-search" placeholder="Buscar por nombre, código o referencia..." oninput="stock.filterProducts()">
+            </div>
+            
+            <div class="filter-chips" id="category-filters"></div>
+            
+            <div class="filter-row">
+                <select id="filter-warehouse" onchange="stock.filterProducts()">
+                    <option value="">Todos los almacenes</option>
+                </select>
+                <select id="filter-stock" onchange="stock.filterProducts()">
+                    <option value="">Todo el stock</option>
+                    <option value="low">Stock bajo</option>
+                    <option value="out">Sin stock</option>
+                    <option value="ok">Stock OK</option>
+                </select>
+            </div>
+            
+            <button class="btn-float-premium" onclick="stock.newProduct()">
+                <span class="btn-float-icon">+</span>
+                <span class="btn-float-text">Nuevo Producto</span>
+            </button>
+            
+            <div id="products-list" class="products-grid"></div>
+        </div>
+    </div>
+
+    <!-- DETALLE DE PRODUCTO -->
+    <div id="screen-product-detail" class="screen">
+        <header class="sub-header">
+            <button class="btn-back" onclick="stock.nav('products')">← Volver</button>
+            <h2 id="product-detail-title">Producto</h2>
+            <button class="btn-edit-header" onclick="stock.editProduct()">✎</button>
+        </header>
+        <div class="content-wrapper pb-100">
+            <div class="product-gallery-card">
+                <div class="product-gallery-main" id="prod-gallery-main" onclick="stock.viewFullPhoto()">
+                    <div class="product-gallery-placeholder">📷</div>
+                </div>
+                <div class="product-gallery-thumbs" id="prod-gallery-thumbs"></div>
+            </div>
+            
+            <div class="product-hero-card">
+                <div class="product-hero-top">
+                    <div class="product-avatar" id="prod-avatar">📦</div>
+                    <div class="product-hero-info">
+                        <div class="product-name-large" id="prod-name">-</div>
+                        <div class="product-code" id="prod-code">-</div>
+                        <div class="product-category-badge" id="prod-category">-</div>
+                    </div>
+                </div>
+                
+                <div class="stock-overview">
+                    <div class="stock-overview-item">
+                        <span class="stock-label">Stock Total</span>
+                        <span class="stock-value" id="prod-total-stock">0</span>
+                    </div>
+                    <div class="stock-overview-item">
+                        <span class="stock-label">Valor Total</span>
+                        <span class="stock-value" id="prod-total-value">0€</span>
+                    </div>
+                    <div class="stock-overview-item">
+                        <span class="stock-label">Precio Venta</span>
+                        <span class="stock-value" id="prod-sell-price">0€</span>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="card">
+                <h3>🏢 Stock por Almacén</h3>
+                <div id="prod-warehouse-stock" class="warehouse-stock-list"></div>
+            </div>
+            
+            <div class="card">
+                <h3>📝 Información del Producto</h3>
+                <div class="info-grid">
+                    <div class="info-item"><span class="info-label">Marca</span><span class="info-value" id="prod-brand">-</span></div>
+                    <div class="info-item"><span class="info-label">Referencia</span><span class="info-value" id="prod-reference">-</span></div>
+                    <div class="info-item"><span class="info-label">Ubicación</span><span class="info-value" id="prod-location">-</span></div>
+                    <div class="info-item"><span class="info-label">Proveedor</span><span class="info-value" id="prod-supplier">-</span></div>
+                    <div class="info-item"><span class="info-label">Stock Mínimo</span><span class="info-value" id="prod-min-stock">-</span></div>
+                    <div class="info-item"><span class="info-label">Precio Compra</span><span class="info-value" id="prod-buy-price">-</span></div>
+                </div>
+            </div>
+            
+            <div class="card">
+                <h3>📊 Historial de Movimientos</h3>
+                <div id="prod-movements-list" class="movements-list"></div>
+            </div>
+        </div>
+        
+        <div class="sticky-footer-compact">
+            <button class="footer-btn footer-in" onclick="stock.newMovement('in')">
+                <span class="footer-icon">📥</span>
+                <span class="footer-label">Entrada</span>
+            </button>
+            <button class="footer-btn footer-out" onclick="stock.newMovement('out')">
+                <span class="footer-icon">📤</span>
+                <span class="footer-label">Salida</span>
+            </button>
+            <button class="footer-btn footer-adjust" onclick="stock.newMovement('adjust')">
+                <span class="footer-icon">⚖️</span>
+                <span class="footer-label">Ajuste</span>
+            </button>
+            <button class="footer-btn footer-scan" onclick="stock.scanProduct()">
+                <span class="footer-icon">📷</span>
+                <span class="footer-label">Escanear</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- FORMULARIO PRODUCTO -->
+    <div id="screen-product-form" class="screen">
+        <header class="sub-header">
+            <button class="btn-back" onclick="stock.cancelProductForm()">← Cancelar</button>
+            <h2 id="product-form-title">Nuevo Producto</h2>
+        </header>
+        <div class="content-wrapper pb-100">
+            <form id="product-form" onsubmit="stock.saveProduct(event)">
+                <div class="card">
+                    <h3>📸 Fotos del Producto</h3>
+                    <p class="hint-text">Añade hasta 5 fotos. La primera será la principal.</p>
+                    <div class="photo-upload-area">
+                        <div class="photo-upload-placeholder" onclick="stock.takeProductPhoto()">
+                            <div class="upload-icon">📷</div>
+                            <div class="upload-text">Añadir foto</div>
+                        </div>
+                        <div id="product-photos-preview" class="product-photos-preview"></div>
+                    </div>
+                    <input type="file" id="product-photo-input" accept="image/*" capture="environment" style="display:none" onchange="stock.handleProductPhoto(this)">
+                </div>
+                
+                <div class="card">
+                    <h3>📦 Información Básica</h3>
+                    <div class="form-group">
+                        <label>Nombre del Producto *</label>
+                        <input type="text" id="pf-name" required placeholder="Ej: Filtro de aceite">
+                    </div>
+                    <div class="row">
+                        <div class="col">
+                            <label>Código / SKU *</label>
+                            <input type="text" id="pf-code" required placeholder="Ej: FIL-001">
+                        </div>
+                        <div class="col">
+                            <label>Código Barras</label>
+                            <div class="input-with-scan">
+                                <input type="text" id="pf-barcode" placeholder="EAN/UPC">
+                                <button type="button" class="btn-scan-input" onclick="stock.scanBarcode('pf-barcode')">📷</button>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="row">
+                        <div class="col">
+                            <label>Categoría *</label>
+                            <select id="pf-category" required></select>
+                        </div>
+                        <div class="col">
+                            <label>Marca</label>
+                            <input type="text" id="pf-brand" placeholder="Ej: Bosch">
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label>Referencia Fabricante</label>
+                        <input type="text" id="pf-reference" placeholder="Ej: F 026 407 023">
+                    </div>
+                </div>
+                
+                <div class="card">
+                    <h3>💰 Precios</h3>
+                    <div class="row">
+                        <div class="col">
+                            <label>Precio Compra (€) *</label>
+                            <input type="number" id="pf-price-buy" step="0.01" min="0" required placeholder="0.00">
+                        </div>
+                        <div class="col">
+                            <label>Precio Venta (€) *</label>
+                            <input type="number" id="pf-price-sell" step="0.01" min="0" required placeholder="0.00">
+                        </div>
+                    </div>
+                    <div class="margin-preview">
+                        Margen: <strong id="pf-margin">0%</strong> · Beneficio: <strong id="pf-profit">0€</strong>
+                    </div>
+                </div>
+                
+                <div class="card">
+                    <h3>📊 Stock</h3>
+                    <div class="row">
+                        <div class="col">
+                            <label>Stock Mínimo</label>
+                            <input type="number" id="pf-stock-min" min="0" value="5" placeholder="5">
+                            <p class="hint-text">Alerta cuando baje de esta cantidad</p>
+                        </div>
+                        <div class="col">
+                            <label>Stock Máximo</label>
+                            <input type="number" id="pf-stock-max" min="0" value="100" placeholder="100">
+                            <p class="hint-text">No comprar más de esto</p>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="card">
+                    <h3>🏢 Ubicación</h3>
+                    <div class="form-group">
+                        <label>Almacén Principal *</label>
+                        <select id="pf-warehouse" required></select>
+                    </div>
+                    <div class="form-group">
+                        <label>Ubicación Física</label>
+                        <input type="text" id="pf-location" placeholder="Ej: Estante A - Balda 3">
+                    </div>
+                    <div class="form-group">
+                        <label>Proveedor Habitual</label>
+                        <select id="pf-supplier">
+                            <option value="">Sin proveedor asignado</option>
+                        </select>
+                    </div>
+                </div>
+                
+                <div class="card">
+                    <h3>📝 Notas</h3>
+                    <div class="form-group">
+                        <label>Observaciones</label>
+                        <textarea id="pf-notes" rows="3" placeholder="Notas adicionales..."></textarea>
+                    </div>
+                </div>
+                
+                <button type="submit" class="btn-primary-lg" id="product-form-submit">💾 Guardar Producto</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- ALMACENES -->
+    <div id="screen-warehouses" class="screen">
+        <header class="sub-header">
+            <button class="btn-back" onclick="stock.nav('main')">← Inicio</button>
+            <h2>Almacenes</h2>
+        </header>
+        <div class="content-wrapper pb-100">
+            <button class="btn-float-premium" onclick="stock.newWarehouse()">
+                <span class="btn-float-icon">+</span>
+                <span class="btn-float-text">Nuevo Almacén</span>
+            </button>
+            <div id="warehouses-list" class="warehouses-grid"></div>
+        </div>
+    </div>
+
+    <!-- PROVEEDORES -->
+    <div id="screen-suppliers" class="screen">
+        <header class="sub-header">
+            <button class="btn-back" onclick="stock.nav('main')">← Inicio</button>
+            <h2>Proveedores</h2>
+        </header>
+        <div class="content-wrapper pb-100">
+            <div class="search-box-premium">
+                <span class="search-icon">🔍</span>
+                <input type="text" id="supplier-search" placeholder="Buscar proveedor..." oninput="stock.filterSuppliers()">
+            </div>
+            <button class="btn-float-premium" onclick="stock.newSupplier()">
+                <span class="btn-float-icon">+</span>
+                <span class="btn-float-text">Nuevo Proveedor</span>
+            </button>
+            <div id="suppliers-list" class="suppliers-list"></div>
+        </div>
+    </div>
+
+    <!-- MODAL MOVIMIENTO -->
+    <div id="modal-movement" class="modal" onclick="if(event.target===this)this.classList.remove('show')">
+        <div class="modal-content">
+            <div class="modal-head">
+                <h3 id="movement-modal-title">Nuevo Movimiento</h3>
+                <button class="btn-close" onclick="document.getElementById('modal-movement').classList.remove('show')">×</button>
+            </div>
+            <div class="modal-body">
+                <div class="movement-type-selector">
+                    <button type="button" class="movement-type-btn in" data-type="in" onclick="stock.setMovementType('in')">📥 Entrada</button>
+                    <button type="button" class="movement-type-btn out" data-type="out" onclick="stock.setMovementType('out')">📤 Salida</button>
+                    <button type="button" class="movement-type-btn adjust" data-type="adjust" onclick="stock.setMovementType('adjust')">⚖️ Ajuste</button>
+                </div>
+                <div class="form-group">
+                    <label>Almacén</label>
+                    <select id="mv-warehouse"></select>
+                </div>
+                <div class="form-group">
+                    <label>Cantidad *</label>
+                    <input type="number" id="mv-quantity" min="1" value="1">
+                </div>
+                <div class="form-group">
+                    <label>Motivo</label>
+                    <select id="mv-reason">
+                        <option value="purchase">Compra a proveedor</option>
+                        <option value="sale">Venta / Orden</option>
+                        <option value="return">Devolución</option>
+                        <option value="adjustment">Ajuste de inventario</option>
+                        <option value="damage">Merma / Daño</option>
+                        <option value="transfer">Transferencia</option>
+                        <option value="other">Otro</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Notas</label>
+                    <textarea id="mv-notes" rows="2" placeholder="Notas adicionales..."></textarea>
+                </div>
+                <div class="movement-preview">
+                    <div>Stock actual: <strong id="mv-current-stock">0</strong></div>
+                    <div>Nuevo stock: <strong id="mv-new-stock">0</strong></div>
+                </div>
+                <button type="button" class="btn-primary" onclick="stock.saveMovement()">💾 Registrar Movimiento</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL ALMACÉN -->
+    <div id="modal-warehouse" class="modal" onclick="if(event.target===this)this.classList.remove('show')">
+        <div class="modal-content">
+            <div class="modal-head">
+                <h3 id="warehouse-modal-title">Nuevo Almacén</h3>
+                <button class="btn-close" onclick="document.getElementById('modal-warehouse').classList.remove('show')">×</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label>Nombre del Almacén *</label>
+                    <input type="text" id="wh-name" required placeholder="Ej: Almacén Principal">
+                </div>
+                <div class="form-group">
+                    <label>Ubicación</label>
+                    <input type="text" id="wh-location" placeholder="Ej: Nave 2 - Planta baja">
+                </div>
+                <div class="form-group">
+                    <label>Responsable</label>
+                    <input type="text" id="wh-responsible" placeholder="Nombre del responsable">
+                </div>
+                <div class="form-group">
+                    <label>Notas</label>
+                    <textarea id="wh-notes" rows="2" placeholder="Notas..."></textarea>
+                </div>
+                <button type="button" class="btn-primary" onclick="stock.saveWarehouse()">💾 Guardar Almacén</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL PROVEEDOR -->
+    <div id="modal-supplier" class="modal" onclick="if(event.target===this)this.classList.remove('show')">
+        <div class="modal-content">
+            <div class="modal-head">
+                <h3 id="supplier-modal-title">Nuevo Proveedor</h3>
+                <button class="btn-close" onclick="document.getElementById('modal-supplier').classList.remove('show')">×</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label>Nombre del Proveedor *</label>
+                    <input type="text" id="sp-name" required placeholder="Ej: Recambios Martínez SL">
+                </div>
+                <div class="row">
+                    <div class="col"><label>CIF/NIF</label><input type="text" id="sp-cif" placeholder="B12345678"></div>
+                    <div class="col"><label>Teléfono</label><input type="tel" id="sp-phone" placeholder="915554433"></div>
+                </div>
+                <div class="form-group"><label>Email</label><input type="email" id="sp-email" placeholder="pedidos@proveedor.com"></div>
+                <div class="form-group"><label>Dirección</label><input type="text" id="sp-address" placeholder="C/ Industrial 45, Madrid"></div>
+                <div class="row">
+                    <div class="col"><label>Persona de Contacto</label><input type="text" id="sp-contact" placeholder="Juan García"></div>
+                    <div class="col"><label>Plazo Entrega (días)</label><input type="number" id="sp-delivery-days" min="0" value="2"></div>
+                </div>
+                <div class="form-group">
+                    <label>Notas</label>
+                    <textarea id="sp-notes" rows="2" placeholder="Condiciones especiales..."></textarea>
+                </div>
+                <button type="button" class="btn-primary" onclick="stock.saveSupplier()">💾 Guardar Proveedor</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL ESCÁNER -->
+    <div id="modal-scanner" class="modal scanner-modal" onclick="if(event.target===this)stock.closeScanner()">
+        <div class="modal-content scanner-content">
+            <div class="modal-head">
+                <h3>📷 Escanear Código</h3>
+                <button class="btn-close" onclick="stock.closeScanner()">×</button>
+            </div>
+            <div id="scanner-reader" class="scanner-reader"></div>
+            <div class="scanner-input-fallback">
+                <p class="hint-text">¿No funciona la cámara? Introduce el código manualmente:</p>
+                <input type="text" id="scanner-manual-input" placeholder="Código de barras" onkeypress="if(event.key==='Enter')stock.handleManualScan()">
+                <button type="button" class="btn-primary" onclick="stock.handleManualScan()">Buscar</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL VER FOTO -->
+    <div id="modal-photo-view" class="modal photo-modal" onclick="stock.closePhotoView()">
+        <div class="photo-view-content" onclick="event.stopPropagation()">
+            <img id="photo-view-img" src="" alt="Foto">
+            <div class="photo-view-controls">
+                <button class="photo-nav-btn" onclick="stock.prevPhoto(event)">←</button>
+                <span id="photo-view-counter">1 / 1</span>
+                <button class="photo-nav-btn" onclick="stock.nextPhoto(event)">→</button>
+            </div>
+            <button class="photo-close-btn" onclick="stock.closePhotoView()">×</button>
+        </div>
+    </div>
+
+    <script src="./app.js"></script>
+</body>
+</html>
