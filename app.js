@@ -12,14 +12,16 @@ const firebaseConfig = {
 
 let db = null;
 let auth = null;
+let storage = null;
 let firebaseReady = false;
 
 try {
     firebase.initializeApp(firebaseConfig);
     db = firebase.firestore();
     auth = firebase.auth();
+    storage = firebase.storage();
     firebaseReady = true;
-    console.log('✅ Firebase y Auth inicializados');
+    console.log('✅ Firebase inicializado (Auth + Firestore + Storage)');
 } catch (err) {
     console.error('❌ Firebase error:', err.message);
 }
@@ -58,6 +60,15 @@ class App {
         this.settingsListener = null;
         this.formDirty = false;
         this.formLoading = false;
+        
+        // ✅ NUEVO FASE 2: Integración con stock
+        this.stockProducts = [];
+        this.stockCategories = [];
+        this.stockWarehouses = [];
+        this.stockProductsListener = null;
+        this.stockCategoriesListener = null;
+        this.stockWarehousesListener = null;
+        this.stockScanner = null;
     }
 
     async init() {
@@ -71,8 +82,7 @@ class App {
                 const userEmailDisplay = document.getElementById('user-email-display');
                 if (userAvatar && userEmailDisplay) {
                     const email = user.email || '';
-                    const initial = email.charAt(0).toUpperCase();
-                    userAvatar.textContent = initial;
+                    userAvatar.textContent = email.charAt(0).toUpperCase();
                     userEmailDisplay.textContent = email.split('@')[0];
                 }
                 
@@ -129,6 +139,10 @@ class App {
                 }
             }
             
+            // ✅ NUEVO FASE 2: Cargar stock
+            await this.loadStockData();
+            this.setupStockListeners();
+            
             this.loadSettingsUI();
             this.renderCatalogBtns();
             this.renderList();
@@ -159,6 +173,19 @@ class App {
         if (this.settingsListener) {
             try { this.settingsListener(); } catch(e) {}
             this.settingsListener = null;
+        }
+        // ✅ NUEVO FASE 2: Limpiar listeners de stock
+        if (this.stockProductsListener) {
+            try { this.stockProductsListener(); } catch(e) {}
+            this.stockProductsListener = null;
+        }
+        if (this.stockCategoriesListener) {
+            try { this.stockCategoriesListener(); } catch(e) {}
+            this.stockCategoriesListener = null;
+        }
+        if (this.stockWarehousesListener) {
+            try { this.stockWarehousesListener(); } catch(e) {}
+            this.stockWarehousesListener = null;
         }
     }
 
@@ -240,6 +267,9 @@ class App {
             this.tempPhotos = [];
             this.signatureInitialized = false;
             this.formDirty = false;
+            this.stockProducts = [];
+            this.stockCategories = [];
+            this.stockWarehouses = [];
             
             if (this.runningTimer) { clearInterval(this.runningTimer); this.runningTimer = null; }
             
@@ -337,6 +367,378 @@ class App {
             }
         });
     }
+
+    // ============================================
+    // ✅ NUEVO FASE 2: FUNCIONES DE STOCK
+    // ============================================
+
+    async loadStockData() {
+        if (!firebaseReady || !db) return;
+        
+        try {
+            const [productsSnap, catsSnap, whSnap] = await Promise.all([
+                db.collection('stock_products').get(),
+                db.collection('stock_categories').get(),
+                db.collection('stock_warehouses').get()
+            ]);
+            
+            this.stockProducts = productsSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+            this.stockCategories = catsSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+            this.stockWarehouses = whSnap.docs.map(d => ({ id: d.id, ...d.data() })).filter(w => w.active !== false);
+            
+            console.log('📦 Stock cargado:', this.stockProducts.length, 'productos');
+        } catch (err) {
+            console.warn('⚠️ No se pudo cargar stock:', err.message);
+        }
+    }
+
+    setupStockListeners() {
+        if (!firebaseReady || !db) return;
+        
+        this.stockProductsListener = db.collection('stock_products').onSnapshot((snap) => {
+            this.stockProducts = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+            console.log('🔄 Stock actualizado:', this.stockProducts.length, 'productos');
+            
+            // Si estamos en detalle de orden, refrescar info de materiales
+            if (document.getElementById('screen-detail')?.classList.contains('active')) {
+                this.refreshMaterialsStockInfo();
+            }
+        });
+        
+        this.stockCategoriesListener = db.collection('stock_categories').onSnapshot((snap) => {
+            this.stockCategories = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+        });
+        
+        this.stockWarehousesListener = db.collection('stock_warehouses').onSnapshot((snap) => {
+            this.stockWarehouses = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(w => w.active !== false);
+        });
+    }
+
+    getProductTotalStock(product) {
+        if (!product.stockByWarehouse) return 0;
+        return Object.values(product.stockByWarehouse).reduce((sum, qty) => sum + (qty || 0), 0);
+    }
+
+    searchStockProducts() {
+        const search = (document.getElementById('stock-search-input')?.value || '').toLowerCase().trim();
+        const resultsDiv = document.getElementById('stock-search-results');
+        if (!resultsDiv) return;
+        
+        if (!search) {
+            resultsDiv.innerHTML = '';
+            return;
+        }
+        
+        const filtered = this.stockProducts.filter(p => {
+            if (p.active === false) return false;
+            const match = (p.name || '').toLowerCase().includes(search) ||
+                          (p.code || '').toLowerCase().includes(search) ||
+                          (p.reference || '').toLowerCase().includes(search) ||
+                          (p.barcode || '').toLowerCase().includes(search);
+            return match;
+        }).slice(0, 10);
+        
+        if (filtered.length === 0) {
+            resultsDiv.innerHTML = '<p style="text-align:center; color:var(--text-muted); padding:20px; font-size:13px">No se encontraron productos</p>';
+            return;
+        }
+        
+        resultsDiv.innerHTML = filtered.map(p => {
+            const totalStock = this.getProductTotalStock(p);
+            const minStock = p.stockMin || 5;
+            let stockClass = 'ok';
+            if (totalStock === 0) stockClass = 'out';
+            else if (totalStock <= minStock) stockClass = 'low';
+            
+            const category = this.stockCategories.find(c => c.id === p.categoryId);
+            const mainPhoto = p.photos?.[0] || null;
+            const warehouse = this.stockWarehouses.find(w => w.id === p.warehouseId);
+            
+            return `
+                <div class="stock-result-item" onclick="app.addStockProduct('${p.id}')">
+                    <div class="stock-result-photo">
+                        ${mainPhoto ? `<img src="${mainPhoto}" alt="${p.name}">` : `<span class="photo-fallback">${category?.icon || '📦'}</span>`}
+                    </div>
+                    <div class="stock-result-info">
+                        <div class="stock-result-name">${p.name}</div>
+                        <div class="stock-result-meta">
+                            <span class="stock-result-code">${p.code}</span>
+                            ${p.brand ? `<span>${p.brand}</span>` : ''}
+                            ${category ? `<span>${category.icon} ${category.name}</span>` : ''}
+                        </div>
+                        ${warehouse ? `<div class="stock-result-location">📍 ${warehouse.name}${p.location ? ' · ' + p.location : ''}</div>` : ''}
+                    </div>
+                    <div class="stock-result-stock">
+                        <div class="stock-result-qty ${stockClass}">${totalStock}</div>
+                        <div class="stock-result-price">${(p.priceSell || 0).toFixed(2)}€</div>
+                    </div>
+                </div>
+            `;
+        }).join('');
+    }
+
+    addStockProduct(productId) {
+        const product = this.stockProducts.find(p => p.id === productId);
+        if (!product) return;
+        
+        const totalStock = this.getProductTotalStock(product);
+        
+        if (totalStock === 0) {
+            if (!confirm(`⚠️ ${product.name} está sin stock.\n\n¿Añadir de todos modos?`)) {
+                return;
+            }
+        }
+        
+        // Buscar si ya existe en la lista de materiales
+        const existingRow = Array.from(document.querySelectorAll('.mat-row')).find(row => {
+            const productIdInput = row.querySelector('.m-product-id');
+            return productIdInput && productIdInput.value === productId;
+        });
+        
+        if (existingRow) {
+            const qtyInput = existingRow.querySelector('.mq');
+            const currentQty = parseInt(qtyInput.value) || 0;
+            qtyInput.value = currentQty + 1;
+            
+            // Actualizar info de stock
+            const stockInfo = existingRow.querySelector('.mat-row-stock-info strong');
+            if (stockInfo) {
+                const newStock = totalStock - (currentQty + 1);
+                stockInfo.textContent = newStock;
+                stockInfo.className = newStock === 0 ? 'mat-row-stock-warning' : 
+                                     newStock <= (product.stockMin || 5) ? 'mat-row-stock-warning' : '';
+            }
+        } else {
+            this.addMatRowFromStock(product);
+        }
+        
+        document.getElementById('stock-search-input').value = '';
+        const resultsDiv = document.getElementById('stock-search-results');
+        if (resultsDiv) resultsDiv.innerHTML = '';
+        
+        this.calcCosts();
+        
+        if (navigator.vibrate) navigator.vibrate(50);
+        this.updateSync('synced', `✅ ${product.name} añadido`);
+    }
+
+    addMatRowFromStock(product) {
+        const d = document.createElement('div');
+        d.className = 'mat-row with-stock';
+        
+        const totalStock = this.getProductTotalStock(product);
+        const warehouse = this.stockWarehouses.find(w => w.id === product.warehouseId);
+        const locationText = warehouse ? `${warehouse.name}${product.location ? ' · ' + product.location : ''}` : (product.location || '');
+        
+        d.innerHTML = `
+            <input type="hidden" class="m-product-id" value="${product.id}">
+            <input class="mn" value="${product.name}" placeholder="Concepto" readonly style="background:var(--surface); cursor:not-allowed;">
+            <input class="mq" type="number" value="1" min="0" oninput="app.calcCosts()">
+            <input class="mp" type="number" value="${product.priceSell || 0}" step="0.01" min="0" oninput="app.calcCosts()">
+            <input class="mc" type="number" value="${product.priceBuy || 0}" step="0.01" min="0" oninput="app.calcCosts()" style="display:none">
+            <button class="btn-clear" onclick="this.parentElement.remove(); app.calcCosts()">×</button>
+            <div class="mat-row-stock-info">
+                <span>📦 Stock: <strong>${totalStock}</strong></span>
+                <span>💰 ${(product.priceSell || 0).toFixed(2)}€</span>
+                ${locationText ? `<span>📍 ${locationText}</span>` : ''}
+            </div>
+        `;
+        
+        document.getElementById('mat-list').appendChild(d);
+    }
+
+    // ✅ NUEVO: Refrescar info de stock en materiales existentes
+    refreshMaterialsStockInfo() {
+        document.querySelectorAll('.mat-row.with-stock').forEach(row => {
+            const productIdInput = row.querySelector('.m-product-id');
+            if (!productIdInput) return;
+            
+            const productId = productIdInput.value;
+            const product = this.stockProducts.find(p => p.id === productId);
+            if (!product) return;
+            
+            const qtyInput = row.querySelector('.mq');
+            const usedQty = parseInt(qtyInput?.value) || 0;
+            const totalStock = this.getProductTotalStock(product);
+            const availableStock = totalStock - usedQty;
+            
+            const stockInfo = row.querySelector('.mat-row-stock-info strong');
+            if (stockInfo) {
+                stockInfo.textContent = availableStock;
+                stockInfo.className = availableStock <= 0 ? 'mat-row-stock-warning' : 
+                                     availableStock <= (product.stockMin || 5) ? 'mat-row-stock-warning' : '';
+            }
+        });
+    }
+
+    // ✅ NUEVO: Escáner de stock
+    async scanStockProduct() {
+        const modal = document.getElementById('modal-stock-scanner');
+        if (modal) modal.classList.add('show');
+        
+        try {
+            if (this.stockScanner) {
+                await this.stockScanner.clear();
+            }
+            
+            this.stockScanner = new Html5Qrcode("stock-scanner-reader");
+            
+            const config = { 
+                fps: 10, 
+                qrbox: { width: 250, height: 150 },
+                aspectRatio: 1.0
+            };
+            
+            await this.stockScanner.start(
+                { facingMode: "environment" },
+                config,
+                (decodedText) => this.onStockBarcodeScanned(decodedText),
+                () => {}
+            );
+        } catch (err) {
+            console.error('Error iniciando escáner:', err);
+            alert('No se pudo acceder a la cámara. Usa el campo de texto manual.');
+        }
+    }
+
+    async closeStockScanner() {
+        if (this.stockScanner) {
+            try {
+                await this.stockScanner.stop();
+                await this.stockScanner.clear();
+            } catch (e) {}
+            this.stockScanner = null;
+        }
+        const modal = document.getElementById('modal-stock-scanner');
+        if (modal) modal.classList.remove('show');
+        const input = document.getElementById('stock-scanner-manual-input');
+        if (input) input.value = '';
+    }
+
+    async onStockBarcodeScanned(code) {
+        if (navigator.vibrate) navigator.vibrate(100);
+        await this.closeStockScanner();
+        
+        const product = this.stockProducts.find(p => p.barcode === code);
+        
+        if (product) {
+            this.addStockProduct(product.id);
+        } else {
+            // Buscar también en el campo de búsqueda
+            const searchInput = document.getElementById('stock-search-input');
+            if (searchInput) {
+                searchInput.value = code;
+                this.searchStockProducts();
+            }
+            alert(`📷 Código escaneado: ${code}\n\nNo se encontró ningún producto con este código.`);
+        }
+    }
+
+    handleStockManualScan() {
+        const input = document.getElementById('stock-scanner-manual-input');
+        const code = input?.value.trim();
+        if (code) {
+            this.onStockBarcodeScanned(code);
+        }
+    }
+
+    // ✅ NUEVO: Actualizar stock al guardar orden
+    async updateStockFromOrder(order, previousMats = null) {
+        if (!order.mats || order.mats.length === 0) return;
+        if (!firebaseReady || !db) return;
+        
+        try {
+            // Si es edición, calcular diferencias
+            const matsToProcess = [];
+            
+            if (previousMats) {
+                // Construir mapa de cantidades anteriores
+                const prevMap = {};
+                previousMats.forEach(m => {
+                    if (m.productId) {
+                        prevMap[m.productId] = (prevMap[m.productId] || 0) + (parseInt(m.q) || 0);
+                    }
+                });
+                
+                // Construir mapa de cantidades nuevas
+                const newMap = {};
+                order.mats.forEach(m => {
+                    if (m.productId) {
+                        newMap[m.productId] = (newMap[m.productId] || 0) + (parseInt(m.q) || 0);
+                    }
+                });
+                
+                // Calcular diferencias
+                const allProductIds = new Set([...Object.keys(prevMap), ...Object.keys(newMap)]);
+                allProductIds.forEach(productId => {
+                    const prevQty = prevMap[productId] || 0;
+                    const newQty = newMap[productId] || 0;
+                    const diff = newQty - prevQty;
+                    if (diff !== 0) {
+                        matsToProcess.push({ productId, quantity: diff });
+                    }
+                });
+            } else {
+                // Creación nueva: todo es salida
+                const qtyMap = {};
+                order.mats.forEach(m => {
+                    if (m.productId) {
+                        qtyMap[m.productId] = (qtyMap[m.productId] || 0) + (parseInt(m.q) || 0);
+                    }
+                });
+                Object.entries(qtyMap).forEach(([productId, qty]) => {
+                    if (qty > 0) matsToProcess.push({ productId, quantity: qty });
+                });
+            }
+            
+            // Procesar cada cambio
+            for (const { productId, quantity } of matsToProcess) {
+                const product = this.stockProducts.find(p => p.id === productId);
+                if (!product) continue;
+                
+                const warehouseId = product.warehouseId;
+                if (!warehouseId) continue;
+                
+                const currentStock = product.stockByWarehouse?.[warehouseId] || 0;
+                const newStock = Math.max(0, currentStock - quantity);
+                
+                const stockByWarehouse = { ...(product.stockByWarehouse || {}) };
+                stockByWarehouse[warehouseId] = newStock;
+                
+                await db.collection('stock_products').doc(productId).update({
+                    stockByWarehouse: stockByWarehouse,
+                    updatedAt: new Date().toISOString()
+                });
+                
+                await db.collection('stock_movements').add({
+                    productId: productId,
+                    warehouseId: warehouseId,
+                    type: quantity > 0 ? 'out' : 'in',
+                    quantity: -quantity,
+                    previousStock: currentStock,
+                    newStock: newStock,
+                    reason: 'sale',
+                    notes: `Orden ${order.invoice} - ${order.cli?.name || 'Cliente'}`,
+                    orderId: order.id,
+                    orderInvoice: order.invoice,
+                    userId: this.currentUser?.uid,
+                    createdAt: new Date().toISOString()
+                });
+                
+                console.log(`✅ Stock actualizado: ${product.name} ${quantity > 0 ? '-' : '+'}${Math.abs(quantity)}`);
+            }
+            
+            // Recargar stock local
+            await this.loadStockData();
+            
+        } catch (err) {
+            console.error('Error actualizando stock:', err);
+        }
+    }
+
+    // ============================================
+    // FIN FUNCIONES STOCK
+    // ============================================
 
     updateSync(status, text) {
         const el = document.getElementById('sync-indicator');
@@ -1030,9 +1432,24 @@ class App {
                 insuranceData = this.getInsuranceData();
             }
             
+            // ✅ FASE 2: Recoger materiales con productId
+            const mats = [];
+            document.querySelectorAll('.mat-row').forEach(r => {
+                const productIdInput = r.querySelector('.m-product-id');
+                mats.push({
+                    n: r.querySelector('.mn').value,
+                    q: r.querySelector('.mq').value,
+                    p: r.querySelector('.mp').value,
+                    c: r.querySelector('.mc').value,
+                    productId: productIdInput ? productIdInput.value : null
+                });
+            });
+            
             if (this.editingOrderId) {
                 const o = this.orders.find(x => x.id === this.editingOrderId);
                 if (!o) return;
+                
+                const previousMats = o.mats ? [...o.mats] : null;
                 
                 const dupMsg = document.getElementById('dup-msg');
                 const existingActive = this.orders.find(x => x.id !== o.id && x.status === 'active' && x.veh?.plate === plate.toUpperCase());
@@ -1050,9 +1467,13 @@ class App {
                 o.sig = this.exportSignature();
                 o.safe = document.getElementById('f-safe').checked;
                 o.insurance = insuranceData;
+                o.mats = mats;
                 
                 this.saveToLocalStorage();
                 const result = await this.saveOrderToFirebase(o);
+                
+                // ✅ FASE 2: Actualizar stock con diferencia
+                await this.updateStockFromOrder(o, previousMats);
                 
                 const editedId = this.editingOrderId;
                 this.editingOrderId = null;
@@ -1068,7 +1489,7 @@ class App {
                 } else {
                     this.formDirty = true;
                     this.updateDirtyBanner();
-                    this.updateSync('offline', '⚠️ Error al sincronizar. Cambios guardados localmente.');
+                    this.updateSync('offline', '⚠️ Error al sincronizar');
                 }
                 
                 this.openDetail(editedId);
@@ -1090,7 +1511,7 @@ class App {
                 id, invoice, createdAt: new Date().toISOString(), status: 'active', paid: false, urgent: document.getElementById('f-urgent').checked,
                 veh: { plate: plate.toUpperCase(), brand, km: document.getElementById('f-km').value || 0 },
                 cli: { name, nif, addr: document.getElementById('f-addr').value, city: document.getElementById('f-city').value, prov: document.getElementById('f-prov').value, cp: document.getElementById('f-cp').value, phone },
-                work, notes: document.getElementById('f-notes').value, photos: this.tempPhotos, timeLogs: [], rate: 0, discount: 0, mats: [],
+                work, notes: document.getElementById('f-notes').value, photos: this.tempPhotos, timeLogs: [], rate: 0, discount: 0, mats: mats,
                 totals: { labor:0, mat:0, subtotal:0, discount:0, base:0, iva:0, total:0, profit:0 },
                 sig: this.exportSignature(), safe: document.getElementById('f-safe').checked,
                 insurance: insuranceData
@@ -1099,6 +1520,9 @@ class App {
             this.orders.push(order);
             this.saveToLocalStorage();
             const result = await this.saveOrderToFirebase(order);
+            
+            // ✅ FASE 2: Descontar stock automáticamente
+            await this.updateStockFromOrder(order, null);
             
             if (result.success && !result.localOnly) {
                 this.formDirty = false;
@@ -1111,7 +1535,7 @@ class App {
             } else {
                 this.formDirty = true;
                 this.updateDirtyBanner();
-                this.updateSync('offline', '⚠️ Error al sincronizar. Orden guardada localmente.');
+                this.updateSync('offline', '⚠️ Error al sincronizar');
             }
             
             this.currentId = id;
@@ -1209,7 +1633,6 @@ class App {
                             el('d-ins-detail-deductible').style.color = 'var(--success)';
                         }
                     }
-                    // ✅ CORREGIDO: textContent simple (no textContent.textContent)
                     const notesEl = el('d-ins-detail-notes');
                     const notesTextEl = el('d-ins-detail-notes-text');
                     if (notesEl && notesTextEl) {
@@ -1256,13 +1679,21 @@ class App {
             this.renderTimeLogs(o.timeLogs);
             this.updateRunningIndicator(o);
             
+            // ✅ FASE 2: Cargar materiales con info de stock
             const mList = el('mat-list');
             if (mList) {
                 mList.innerHTML = '';
-                (o.mats || []).forEach(m => this.addMatRow(m.n, m.q, m.p, m.c));
+                (o.mats || []).forEach(m => {
+                    if (m.productId) {
+                        this.addMatRowFromStockWithQty(m);
+                    } else {
+                        this.addMatRow(m.n, m.q, m.p, m.c);
+                    }
+                });
             }
             
             if (el('catalog-search')) el('catalog-search').value = '';
+            if (el('stock-search-input')) el('stock-search-input').value = '';
             
             this.calcCosts();
             this.renderCatalogBtns();
@@ -1271,6 +1702,44 @@ class App {
             console.error('❌ Error en openDetail:', err);
             alert('Error al abrir la orden: ' + err.message);
         }
+    }
+
+    // ✅ FASE 2: Añadir línea con info de stock (para edición)
+    addMatRowFromStockWithQty(mat) {
+        const product = this.stockProducts.find(p => p.id === mat.productId);
+        if (!product) {
+            // Si el producto ya no existe en stock, tratar como material manual
+            this.addMatRow(mat.n, mat.q, mat.p, mat.c);
+            return;
+        }
+        
+        const d = document.createElement('div');
+        d.className = 'mat-row with-stock';
+        
+        const totalStock = this.getProductTotalStock(product);
+        const usedQty = parseInt(mat.q) || 0;
+        const availableStock = totalStock - usedQty;
+        const warehouse = this.stockWarehouses.find(w => w.id === product.warehouseId);
+        const locationText = warehouse ? `${warehouse.name}${product.location ? ' · ' + product.location : ''}` : (product.location || '');
+        
+        const stockClass = availableStock <= 0 ? 'mat-row-stock-warning' : 
+                          availableStock <= (product.stockMin || 5) ? 'mat-row-stock-warning' : '';
+        
+        d.innerHTML = `
+            <input type="hidden" class="m-product-id" value="${product.id}">
+            <input class="mn" value="${product.name}" placeholder="Concepto" readonly style="background:var(--surface); cursor:not-allowed;">
+            <input class="mq" type="number" value="${mat.q || 1}" min="0" oninput="app.calcCosts()">
+            <input class="mp" type="number" value="${mat.p || product.priceSell || 0}" step="0.01" min="0" oninput="app.calcCosts()">
+            <input class="mc" type="number" value="${mat.c || product.priceBuy || 0}" step="0.01" min="0" oninput="app.calcCosts()" style="display:none">
+            <button class="btn-clear" onclick="this.parentElement.remove(); app.calcCosts()">×</button>
+            <div class="mat-row-stock-info">
+                <span>📦 Disponible: <strong class="${stockClass}">${availableStock}</strong> / ${totalStock}</span>
+                <span>💰 ${(product.priceSell || 0).toFixed(2)}€</span>
+                ${locationText ? `<span>📍 ${locationText}</span>` : ''}
+            </div>
+        `;
+        
+        document.getElementById('mat-list').appendChild(d);
     }
 
     showPhoto(src) {
@@ -1638,17 +2107,35 @@ class App {
     async saveDetail() {
         const o = this.orders.find(x => x.id === this.currentId);
         if (!o) return;
+        
+        const previousMats = o.mats ? [...o.mats] : null;
+        
         o.rate = parseFloat(document.getElementById('d-rate').value) || 0;
         o.discount = parseFloat(document.getElementById('d-discount').value) || 0;
         const notesField = document.getElementById('d-notes');
         if (notesField) o.notes = notesField.value;
+        
+        // ✅ FASE 2: Recoger materiales con productId
         o.mats = [];
         document.querySelectorAll('.mat-row').forEach(r => {
-            o.mats.push({ n: r.querySelector('.mn').value, q: r.querySelector('.mq').value, p: r.querySelector('.mp').value, c: r.querySelector('.mc').value });
+            const productIdInput = r.querySelector('.m-product-id');
+            o.mats.push({
+                n: r.querySelector('.mn').value,
+                q: r.querySelector('.mq').value,
+                p: r.querySelector('.mp').value,
+                c: r.querySelector('.mc').value,
+                productId: productIdInput ? productIdInput.value : null
+            });
         });
+        
         this.calcCosts();
         this.saveToLocalStorage();
         const result = await this.saveOrderToFirebase(o);
+        
+        // ✅ FASE 2: Actualizar stock si hay cambios en materiales
+        if (previousMats) {
+            await this.updateStockFromOrder(o, previousMats);
+        }
         
         if (result.success && !result.localOnly) {
             this.formDirty = false;
@@ -1880,6 +2367,7 @@ class App {
         const EURO = String.fromCharCode(8364);
         const N_ACUTE = String.fromCharCode(209);
         const O_ACUTE = String.fromCharCode(243);
+        const I_ACUTE = String.fromCharCode(205);
         
         doc.setFillColor(...color); doc.rect(0, 0, 210, 40, 'F'); doc.setTextColor(255, 255, 255);
         if (s.logo) { try { doc.addImage(s.logo, s.logo.startsWith('data:image/png') ? 'PNG' : 'JPEG', 10, 5, 30, 30); } catch(e){} }
@@ -1893,7 +2381,7 @@ class App {
         doc.setDrawColor(220, 220, 220); doc.setFillColor(248, 250, 252);
         doc.roundedRect(10, 75, 190, 45, 3, 3, 'FD');
         doc.setTextColor(37, 99, 235); doc.setFontSize(11);
-        doc.text('CLIENTE', 15, 85); doc.text('VEH' + String.fromCharCode(205) + 'CULO', 110, 85);
+        doc.text('CLIENTE', 15, 85); doc.text('VEH' + I_ACUTE + 'CULO', 110, 85);
         doc.setTextColor(50, 50, 50); doc.setFontSize(10);
         doc.text(`${o.cli?.name || ''} (${o.cli?.nif || ''})`, 15, 92);
         doc.text(`${o.cli?.addr || ''}, ${o.cli?.cp || ''} ${o.cli?.city || ''}`, 15, 98);
@@ -1903,7 +2391,6 @@ class App {
         let y = 130;
         const checkPageBreak = (needed) => { if (y + needed > 280) { doc.addPage(); y = 20; return true; } return false; };
         
-        // ✅ CORREGIDO: Acentos y € correctos
         if (o.insurance?.active) {
             checkPageBreak(50);
             doc.setFillColor(239, 246, 255);
@@ -2331,7 +2818,7 @@ class App {
                 }).length;
             }
         }
-        const data = JSON.stringify({ orders: this.orders, settings: this.settings, invoiceCounters, date: new Date().toISOString(), version: '4.0' });
+        const data = JSON.stringify({ orders: this.orders, settings: this.settings, invoiceCounters, date: new Date().toISOString(), version: '4.1' });
         const blob = new Blob([data], {type:'application/json'});
         const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `backup_${new Date().toISOString().split('T')[0]}.json`; a.click();
         this.updateSync('synced', '✅ Copia descargada');
@@ -2410,7 +2897,16 @@ class App {
         this.calcCosts();
     }
 
-    addMat() { this.addMatRow('', 1, 0, 0); }
+    addMat() {
+        // ✅ FASE 2: Enfocar el buscador de stock
+        const searchInput = document.getElementById('stock-search-input');
+        if (searchInput) {
+            searchInput.focus();
+            searchInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        } else {
+            this.addMatRow('', 1, 0, 0);
+        }
+    }
 
     addMatRow(n, q, p, c) {
         const d = document.createElement('div');

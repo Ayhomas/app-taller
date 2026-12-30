@@ -9,9 +9,11 @@
     <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-storage-compat.js"></script>
     
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
     
     <link rel="stylesheet" href="./styles.css">
     <link rel="manifest" href="./manifest.json">
@@ -79,7 +81,7 @@
                         <span class="user-name" id="user-email-display">usuario</span>
                         <div class="user-chip-divider"></div>
                         <button class="user-logout-btn" onclick="app.logout()" title="Cerrar sesión">
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
                                 <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
                                 <polyline points="16 17 21 12 16 7"/>
                                 <line x1="21" y1="12" x2="9" y2="12"/>
@@ -428,14 +430,35 @@
                 </div>
             </div>
             
+            <!-- ✅ MODIFICADO: Sección de materiales con integración de stock -->
             <div class="card">
-                <h3>💰 Costes</h3>
-                <div class="form-group"><label>Tarifa Hora (€)</label><input type="number" id="d-rate" step="0.01" min="0" oninput="app.calcCosts()"></div>
-                <div class="form-group"><label>Descuento (%)</label><input type="number" id="d-discount" step="0.01" min="0" max="100" value="0" oninput="app.calcCosts()" placeholder="0"></div>
-                <div class="catalog-search"><input type="text" id="catalog-search" placeholder="🔍 Buscar en catálogo..." oninput="app.filterCatalog()"></div>
+                <h3>💰 Materiales y Costes</h3>
+                <div class="form-group">
+                    <label>Tarifa Hora (€)</label>
+                    <input type="number" id="d-rate" step="0.01" min="0" oninput="app.calcCosts()">
+                </div>
+                <div class="form-group">
+                    <label>Descuento (%)</label>
+                    <input type="number" id="d-discount" step="0.01" min="0" max="100" value="0" oninput="app.calcCosts()" placeholder="0">
+                </div>
+                
+                <!-- ✅ NUEVO: Buscador de productos del stock -->
+                <div class="stock-search-section">
+                    <label>Añadir Material desde Stock</label>
+                    <div class="stock-search-box">
+                        <input type="text" id="stock-search-input" placeholder="🔍 Buscar producto o escanear código..." oninput="app.searchStockProducts()">
+                        <button type="button" class="btn-scan-stock" onclick="app.scanStockProduct()" title="Escanear código">📷</button>
+                    </div>
+                    <div id="stock-search-results" class="stock-search-results"></div>
+                </div>
+                
+                <div class="catalog-search">
+                    <input type="text" id="catalog-search" placeholder="🔍 Buscar en catálogo manual..." oninput="app.filterCatalog()">
+                </div>
                 <div class="catalog-chips" id="cat-btns"></div>
                 <div id="mat-list" class="mat-list"></div>
-                <button class="btn-link" onclick="app.addMat()">+ Añadir línea</button>
+                <button class="btn-link" onclick="app.addMat()">+ Añadir línea manual</button>
+                
                 <div class="bill-summary">
                     <div class="bs-row"><span>Mano de Obra</span><span id="t-labor">0.00 €</span></div>
                     <div class="bs-row"><span>Materiales</span><span id="t-mat">0.00 €</span></div>
@@ -604,6 +627,22 @@
 
     <div id="modal-photo" class="modal" onclick="this.classList.remove('show')">
         <img id="modal-photo-img" class="modal-photo-full">
+    </div>
+
+    <!-- ✅ NUEVO: Modal Escáner Stock -->
+    <div id="modal-stock-scanner" class="modal scanner-modal" onclick="if(event.target===this)app.closeStockScanner()">
+        <div class="modal-content scanner-content">
+            <div class="modal-head">
+                <h3>📷 Escanear Código</h3>
+                <button class="btn-close" onclick="app.closeStockScanner()">×</button>
+            </div>
+            <div id="stock-scanner-reader" class="scanner-reader"></div>
+            <div class="scanner-input-fallback">
+                <p class="hint-text">¿No funciona la cámara? Introduce el código manualmente:</p>
+                <input type="text" id="stock-scanner-manual-input" placeholder="Código de barras" onkeypress="if(event.key==='Enter')app.handleStockManualScan()">
+                <button type="button" class="btn-primary" onclick="app.handleStockManualScan()">Buscar</button>
+            </div>
+        </div>
     </div>
 
     <script src="./app.js"></script>
